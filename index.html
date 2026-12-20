@@ -83,7 +83,7 @@ h1, h2, h3, p { margin: 0; }
 .btn.block { width: 100%; }
 .btn.big { min-height: 56px; font-size: 18px; }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
-.btn.sm { min-height: 38px; padding: 0 12px; font-size: 14px; }
+.btn.sm { min-height: 40px; min-width: 40px; padding: 0 12px; font-size: 14px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface2); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
@@ -108,6 +108,7 @@ h1, h2, h3, p { margin: 0; }
 .seq .arrow { color: var(--muted); }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--surface2); border: 1px solid var(--line); }
 .pill.shape { --sc: var(--muted); border-color: var(--sc); }
+.pill .mk { font-style: normal; font-weight: 800; }
 .pill.shape b { color: var(--sc); font: 700 17px/1 var(--display); }
 
 table.notes { width: 100%; border-collapse: collapse; font-size: 15px; }
@@ -198,6 +199,22 @@ input[type="number"], select { min-height: 44px; border-radius: 10px; border: 1p
 .ringwrap { position: relative; width: 140px; margin: 0 auto; }
 .ringwrap .mid { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font: 700 28px/1 var(--display); }
 .ringwrap .mid small { display: block; font: 600 12px var(--body); color: var(--muted); }
+
+.hist { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin-top: 8px; }
+.hist i { flex: 1 1 0; max-width: 28px; background: var(--text); opacity: .75; border-radius: 3px 3px 0 0; min-width: 8px; }
+
+.heat { display: grid; grid-template-columns: 20px repeat(12, 1fr); gap: 3px; align-items: center; margin-top: 10px; }
+.heat .hk { font-size: 10px; color: var(--muted); text-align: center; font-weight: 700; overflow: hidden; white-space: nowrap; }
+.heat .hs { font: 700 18px var(--display); text-align: center; }
+.hc { position: relative; min-height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface2); overflow: hidden; display: grid; place-items: center; }
+.hc i { position: absolute; inset: 0; background: var(--text); }
+.hc span { position: relative; font-weight: 800; font-size: 14px; color: var(--text); }
+.hc span.on { color: var(--surface); }
+.hc.none { border-style: dashed; background: none; }
+.hc[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
+.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.quick button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 66px; padding: 8px 2px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; font-size: 12px; text-align: center; }
+.quick svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 </style>
 </head>
@@ -422,6 +439,134 @@ input[type="number"], select { min-height: 44px; border-radius: 10px; border: 1p
     return { shape: shape, mode: mode, type: type, keyPc: keyPc, base: base, voicing: v, lo: Math.max(0, lo), hi: hi, shift: shift, notes: notes, pcs: pcs };
   }
 
+  // ---------- Tríadas de 3 cuerdas ----------
+  // Tríada cerrada (raíz, 3ª y 5ª) en tres cuerdas contiguas: `low` es la cuerda más grave del grupo
+  // (0 = 6ª … 3 = 3ª, o sea 3ª–2ª–1ª). Devuelve todas las posiciones del mástil (trastes 0–15) con
+  // sus inversiones. `shapes` dice en qué forma(s) CAGED del acorde cabe esa tríada completa.
+  function triads(keyPc, quality, low) {
+    keyPc = mod12(keyPc);
+    const minor = quality === 'min';
+    const tones = [0, minor ? 3 : 4, 7].map(function (t) { return mod12(keyPc + t); });
+    const out = [];
+    const strs = [low, low + 1, low + 2];
+    const cand = strs.map(function (s) {
+      const list = [];
+      for (let f = 0; f <= 15; f++) { const t = tones.indexOf(mod12(OPEN_PC[s] + f)); if (t >= 0) list.push({ s: s, fret: f, tone: t }); }
+      return list;
+    });
+    cand[0].forEach(function (a) { cand[1].forEach(function (b) { cand[2].forEach(function (c) {
+      if (a.tone === b.tone || a.tone === c.tone || b.tone === c.tone) return;
+      const fr = [a.fret, b.fret, c.fret];
+      const lo = Math.min.apply(null, fr), hi = Math.max.apply(null, fr);
+      if (hi - lo > 3) return;
+      out.push({ inv: a.tone, lo: lo, hi: hi, low: low, notes: [a, b, c].map(function (n) {
+        const pc = mod12(OPEN_PC[n.s] + n.fret);
+        return { s: n.s, fret: n.fret, pc: pc, isRoot: n.tone === 0, degree: degreeLabel(pc, keyPc, quality) };
+      }) });
+    }); }); });
+    // forma CAGED que contiene la tríada completa (también una octava más arriba)
+    const vs = shapesFor(quality).map(function (sh) { return voicing(sh, quality, keyPc); });
+    out.forEach(function (t) {
+      t.shapes = [];
+      vs.forEach(function (v) {
+        [0, 12].forEach(function (shift) {
+          const all = t.notes.every(function (n) { return v.notes.some(function (x) { return x.s === n.s && x.fret + shift === n.fret; }); });
+          if (all && t.shapes.indexOf(v.shape) < 0) t.shapes.push(v.shape);
+        });
+      });
+    });
+    // si no cabe entera en ninguna forma, se indica la forma más cercana (zona del mástil)
+    out.forEach(function (t) {
+      t.near = t.shapes[0] || null;
+      if (t.near) return;
+      const c = (t.lo + t.hi) / 2;
+      let best = Infinity;
+      vs.forEach(function (v) {
+        [0, 12].forEach(function (shift) {
+          const d = Math.abs((v.lo + v.hi) / 2 + shift - c);
+          if (d < best) { best = d; t.near = v.shape; }
+        });
+      });
+    });
+    out.sort(function (x, y) { return (x.lo - y.lo) || (x.inv - y.inv); });
+    return out;
+  }
+  const TRIAD_SETS = [
+    { low: 3, label: '1ª–2ª–3ª' }, { low: 2, label: '2ª–3ª–4ª' }, { low: 1, label: '3ª–4ª–5ª' }, { low: 0, label: '4ª–5ª–6ª' }
+  ];
+
+  // ---------- Enlaces entre formas vecinas ----------
+  // Pares de formas consecutivas a lo largo del mástil y las notas (cuerda + traste) que comparten:
+  // son los "puntos de apoyo" para pasar de una forma a la siguiente sin perderte.
+  function neighborLinks(quality, keyPc) {
+    const vs = allVoicings(quality, keyPc);
+    const links = [];
+    for (let i = 0; i < vs.length - 1; i++) {
+      const a = vs[i], b = vs[i + 1];
+      const shared = a.notes.filter(function (x) { return b.notes.some(function (y) { return y.s === x.s && y.fret === x.fret; }); })
+        .map(function (n) { return { s: n.s, fret: n.fret, pc: n.pc, isRoot: n.isRoot, degree: n.degree }; });
+      // misma nota (clase de altura) en la misma cuerda pero otro traste: es el "salto" de la forma
+      const jumps = [];
+      a.notes.forEach(function (x) {
+        const y = b.notes.filter(function (z) { return z.s === x.s; })[0];
+        if (y && y.fret !== x.fret) jumps.push({ s: x.s, from: x.fret, to: y.fret, same: y.pc === x.pc });
+      });
+      links.push({ a: a, b: b, shared: shared, jumps: jumps, gap: b.lo - a.hi });
+    }
+    return links;
+  }
+
+  // ---------- Escala en una sola cuerda ----------
+  function scaleSet(mode, type) {
+    return mode === 'min' ? (type === 'pent' ? SCALE_SETS.pentMin : SCALE_SETS.min)
+                          : (type === 'pent' ? SCALE_SETS.pentMaj : SCALE_SETS.maj);
+  }
+  function stringScale(keyPc, mode, s, type) {
+    keyPc = mod12(keyPc);
+    const labels = mode === 'min' ? DEG_MIN : DEG_MAJ;
+    const pcs = scaleSet(mode, type || 'full').map(function (x) { return mod12(keyPc + x); });
+    const notes = [];
+    for (let f = 0; f <= 15; f++) {
+      const pc = mod12(OPEN_PC[s] + f);
+      if (pcs.indexOf(pc) >= 0) notes.push({ s: s, fret: f, pc: pc, isRoot: pc === keyPc, degree: labels[mod12(pc - keyPc)] });
+    }
+    return notes;
+  }
+
+  // ---------- Terceras y sextas diatónicas ----------
+  // kind '3': cuerdas contiguas (a, a+1). kind '6': una cuerda de por medio (a, a+2).
+  // Cada pareja es una nota de la escala y la que está 2 (terceras) o 5 (sextas) grados más arriba.
+  function diatonicDyads(keyPc, mode, kind, low) {
+    keyPc = mod12(keyPc);
+    const set = scaleSet(mode, 'full');
+    const labels = mode === 'min' ? DEG_MIN : DEG_MAJ;
+    const up = kind === '6' ? 5 : 2, hiStr = low + (kind === '6' ? 2 : 1);
+    const out = [];
+    for (let i = 0; i < 7; i++) {
+      const pcLo = mod12(keyPc + set[i]), pcHi = mod12(keyPc + set[(i + up) % 7]);
+      for (let fa = 0; fa <= 15; fa++) {
+        if (mod12(OPEN_PC[low] + fa) !== pcLo) continue;
+        for (let fb = 0; fb <= 15; fb++) {
+          if (mod12(OPEN_PC[hiStr] + fb) !== pcHi) continue;
+          const semis = (OPEN_MIDI[hiStr] + fb) - (OPEN_MIDI[low] + fa);
+          const want = kind === '6' ? [8, 9] : [3, 4];
+          if (want.indexOf(semis) < 0) continue;
+          if (Math.abs(fa - fb) > 4) continue;
+          out.push({
+            degree: i + 1, label: labels[mod12(pcLo - keyPc)] + ' + ' + labels[mod12(pcHi - keyPc)], semis: semis,
+            lo: Math.min(fa, fb), hi: Math.max(fa, fb),
+            notes: [
+              { s: low, fret: fa, pc: pcLo, isRoot: pcLo === keyPc, degree: labels[mod12(pcLo - keyPc)] },
+              { s: hiStr, fret: fb, pc: pcHi, isRoot: pcHi === keyPc, degree: labels[mod12(pcHi - keyPc)] }
+            ]
+          });
+        }
+      }
+    }
+    out.sort(function (x, y) { return (x.lo - y.lo) || (x.degree - y.degree); });
+    return out;
+  }
+
   // ---------- Análisis de audio ----------
   function freqToMidi(f) { return 69 + 12 * Math.log2(f / 440); }
   function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
@@ -586,6 +731,7 @@ input[type="number"], select { min-height: 44px; border-radius: 10px; border: 1p
     setNotation: setNotation, getNotation: getNotation,
     useFlats: useFlats, noteName: noteName, keyName: keyName, chordName: chordName,
     degreeLabel: degreeLabel, voicing: voicing, allVoicings: allVoicings, rootSpot: rootSpot,
+    triads: triads, TRIAD_SETS: TRIAD_SETS, neighborLinks: neighborLinks, stringScale: stringScale, diatonicDyads: diatonicDyads, scaleSet: scaleSet,
     freqToMidi: freqToMidi, midiToFreq: midiToFreq,
     chromaFromMagnitudes: chromaFromMagnitudes, matchChord: matchChord,
     detectChord: detectChord, verifyChord: verifyChord, scoreChord: scoreChord, detectPitch: detectPitch, chordKey: chordKey
@@ -658,10 +804,12 @@ const Store = {
   defaults: function () {
     return {
       v: 1,
-      settings: { notation: 'es', goal: 20, sens: 5, volume: 0.8 },
+      settings: { notation: 'es', goal: 20, sens: 5, volume: 0.8, awake: true },
       days: {},       // 'YYYY-MM-DD' → segundos de práctica
       counts: {},     // nombre → {att, ok}
       best: {},       // nombre → mejor marca
+      speed: {},      // nombre → {ms, n, t}: tiempo de respuesta suavizado
+      chg: {},        // 'A>B' → últimos resultados de Cambios en 60 s
       route: { skipped: {}, focus: '', sessions: 0, lastRating: 0 }
     };
   },
@@ -710,7 +858,23 @@ const Store = {
   addTime: function (tag, sec) { const c = this.data.counts[tag] || (this.data.counts[tag] = { att: 0, ok: 0 }); c.ok += sec; },
   timeOf: function (tag) { return (this.data.counts[tag] || { ok: 0 }).ok; },
   bestOf: function (name) { return this.data.best[name] || 0; },
-  setBest: function (name, v) { const old = this.data.best[name] || 0; if (v > old) { this.data.best[name] = v; this.save(); return true; } return false; }
+  setBest: function (name, v) { const old = this.data.best[name] || 0; if (v > old) { this.data.best[name] = v; this.save(); return true; } return false; },
+  // Tiempo de respuesta (ms) suavizado: 70 % lo anterior, 30 % lo nuevo.
+  addSpeed: function (name, ms) {
+    if (!(ms > 0)) return;
+    const o = this.data.speed[name];
+    this.data.speed[name] = o ? { ms: Math.round(o.ms * 0.7 + ms * 0.3), n: o.n + 1, t: Date.now() } : { ms: Math.round(ms), n: 1, t: Date.now() };
+    this.save();
+  },
+  speedOf: function (name) { return this.data.speed[name] || null; },
+  // Historial de «Cambios en 60 s» por par de acordes (se guardan los últimos 20).
+  pushChanges: function (pair, rec) {
+    const list = this.data.chg[pair] || (this.data.chg[pair] = []);
+    list.push(rec);
+    if (list.length > 20) list.splice(0, list.length - 20);
+    this.save();
+  },
+  changesOf: function (pair) { return this.data.chg[pair] || []; }
 };
 
 // ---------- Aviso breve ----------
@@ -722,6 +886,50 @@ function toast(msg, ms) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(function () { toastEl.hidden = true; }, ms || 1800);
 }
+
+// ---------- Pantalla encendida (Screen Wake Lock) ----------
+// Mientras haya algo en marcha (acompañamiento, retos, micrófono…) se pide que la pantalla no se apague.
+// El navegador lo suelta solo al cambiar de pestaña o app; aquí se vuelve a pedir al regresar.
+const Awake = {
+  holds: new Set(), sentinel: null, pending: false, state: 'idle', error: '',
+  supported: function () { return !!(navigator.wakeLock && navigator.wakeLock.request); },
+  enabled: function () { return !(Store.data && Store.data.settings.awake === false); },
+  want: function () { return this.holds.size > 0 && this.enabled() && document.visibilityState === 'visible'; },
+  hold: function (tag) { this.holds.add(tag); this.sync(); },
+  release: function (tag) { if (this.holds.delete(tag)) this.sync(); },
+  sync: function () { if (this.want()) this.acquire(); else this.drop(); },
+  acquire: function () {
+    const self = this;
+    if (!this.supported()) { this.state = 'unsupported'; return; }
+    if (this.sentinel || this.pending) return;
+    this.pending = true;
+    let req;
+    try { req = navigator.wakeLock.request('screen'); } catch (e) { req = Promise.reject(e); }
+    Promise.resolve(req).then(function (s) {
+      self.pending = false;
+      if (!self.want()) { try { s.release(); } catch (e) { /* nada */ } return; }
+      self.sentinel = s; self.state = 'on'; self.error = '';
+      s.addEventListener('release', function () {
+        if (self.sentinel === s) { self.sentinel = null; if (self.state === 'on') self.state = 'idle'; }
+      });
+    }).catch(function (e) {
+      self.pending = false; self.state = 'blocked'; self.error = (e && e.name) || 'error';
+    });
+  },
+  drop: function () {
+    if (this.sentinel) { const s = this.sentinel; this.sentinel = null; try { s.release(); } catch (e) { /* nada */ } }
+    if (this.state === 'on') this.state = 'idle';
+  },
+  // Texto corto para la pantalla de Datos.
+  status: function () {
+    if (!this.supported()) return 'Este navegador no permite mantener la pantalla encendida.';
+    if (!this.enabled()) return 'Desactivada: la pantalla se apagará con el tiempo de tu teléfono.';
+    if (this.state === 'on') return 'Activa ahora: la pantalla no se apagará mientras practicas.';
+    if (this.state === 'blocked') return 'El navegador no la dejó activar (' + this.error + '). Si estás en un visor, abre la app en su propia página.';
+    return 'Lista: se activa sola cuando empiezas a practicar.';
+  }
+};
+document.addEventListener('visibilitychange', function () { Awake.sync(); });
 
 // ---------- Sonido (Web Audio) ----------
 const Sound = {
@@ -819,6 +1027,19 @@ const Sound = {
     src.connect(bp); bp.connect(g); g.connect(this.master);
     src.start(t); src.stop(t + 0.1);
   },
+  // Clic de ruido, sin altura definida: no se confunde con un acorde cuando el micrófono escucha.
+  tick: function (when, accent) {
+    const ctx = this.ensure(); if (!ctx) return;
+    const t = when == null ? ctx.currentTime : when;
+    const src = ctx.createBufferSource(); src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = accent ? 3600 : 3000; bp.Q.value = 1.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(accent ? 0.5 : 0.32, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+    src.connect(bp); bp.connect(g); g.connect(this.master);
+    src.start(t); src.stop(t + 0.06);
+  },
   beep: function (freq, when, dur) {
     const ctx = this.ensure(); if (!ctx) return;
     const t = when == null ? ctx.currentTime : when;
@@ -891,6 +1112,7 @@ const Mic = {
       self.tbuf = new Float32Array(self.an.fftSize);
       self.mag = new Float32Array(self.an.frequencyBinCount);
       self.state = 'on'; self.error = '';
+      Awake.hold('mic');
       self.timer = setInterval(function () { self.tick(); }, 110);
       UI.micChanged();
       return true;
@@ -913,6 +1135,7 @@ const Mic = {
     if (this.stream) this.stream.getTracks().forEach(function (t) { t.stop(); });
     this.stream = null; this.an = null;
     this.state = 'off';
+    Awake.release('mic');
     UI.micChanged(); UI.micLevel(0);
   },
   subscribe: function (fn) { const self = this; this.subs.add(fn); return function () { self.subs.delete(fn); }; },
@@ -1253,6 +1476,8 @@ const ICONS = {
   mastil: '<rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M7 8h10M7 13h10M7 18h10M12 3v18"/>',
   retos: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".9"/>',
   tocar: '<path d="M8 5v14l11-7z"/>',
+  inicio: '<path d="M4 11 12 4l8 7M6 10v10h12V10M10 20v-5h4v5"/>',
+  cuerda: '<path d="M3 7h18M3 10.5h18M3 14h18M3 17.5h18"/><circle cx="15" cy="14" r="2.4"/>',
   herramientas: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   practica: '<path d="M4 20V11M10 20V5M16 20v-6M22 20H2"/>',
   acorde: '<path d="M6 4v16M12 4v16M18 4v16M4 9h16M4 15h16"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
@@ -1308,8 +1533,8 @@ function optGrid(options, correctId, onDone, twoCols) {
 const Practice = {
   active: new Set(), passive: new Set(), last: Date.now(), timer: null, listeners: [], goalDay: '',
   touch: function () { this.last = Date.now(); },
-  on: function (tag, passive) { (passive ? this.passive : this.active).add(tag); this.ensure(); },
-  off: function (tag) { this.active.delete(tag); this.passive.delete(tag); },
+  on: function (tag, passive) { (passive ? this.passive : this.active).add(tag); Awake.hold('p:' + tag); this.ensure(); },
+  off: function (tag) { this.active.delete(tag); this.passive.delete(tag); Awake.release('p:' + tag); },
   ensure: function () {
     if (this.timer) return;
     const self = this;
@@ -1369,7 +1594,7 @@ const TIPS = [
   {
     id: 'lento', title: 'Empieza lento y sube poco a poco', evid: 'limitada',
     short: 'Toca más lento de lo que crees necesario y sube el tempo solo cuando salga limpio varias veces seguidas.',
-    what: 'Con el metrónomo o el acompañamiento, arranca en un tempo donde no falles el cambio y súbelo de 4 a 5 pulsos por minuto cuando salga limpio varias vueltas seguidas. En «Tocar» puedes activar la subida automática.',
+    what: 'Con el metrónomo o el acompañamiento, arranca en un tempo donde no falles el cambio y súbelo un 5 % (unos 4 pulsos por minuto) cuando salga limpio varias vueltas seguidas. En «Tocar» puedes activar «Velocidad automática»; con «Escucharme» la app comprueba por ti que la vuelta salió limpia.',
     basis: 'Un estudio cualitativo (2022) con cuestionarios a músicos instrumentistas describe cómo y para qué usan la práctica lenta: metas técnicas y expresivas, con explicaciones basadas en la carga mental (a menor velocidad queda atención libre para revisar cada movimiento). Una tesis doctoral con cuestionarios halló que es muy común y se asocia con aprendizaje autorregulado, pero no con el nivel de experiencia.',
     limits: 'Son estudios descriptivos y entrevistas: describen lo que hacen los músicos, no miden cuánto mejora gracias a ello. Es plausible y de bajo riesgo, pero la evidencia es débil.',
     go: { tab: 'tocar', params: {}, label: 'Abrir acompañamiento con tempo gradual' },
@@ -1468,7 +1693,7 @@ const TIPS = [
 ];
 
 const HINTS = {
-  acorde: ['recuperar', 'mezclar', 'lento'], cambios: ['estructura', 'lento'], mapa: ['recuperar', 'mental'],
+  acorde: ['recuperar', 'mezclar', 'lento'], cambios: ['estructura', 'lento'], cuerdas: ['lento', 'mental'], mapa: ['recuperar', 'mental'],
   escala: ['lento', 'oido'], oido: ['oido'], tocar: ['lento', 'dormir', 'calentar'], metronomo: ['lento'],
   cronometro: ['calentar', 'espaciar'], afinador: ['oido'], mastil: ['mental', 'mezclar']
 };
@@ -1509,7 +1734,16 @@ const Tips = {
 
 /* ===== mastil.js ===== */
 /* mastil.js — explorador: formas CAGED y escalas por forma */
-const MS = { mode: 'acordes', key: 0, q: 'maj', shape: 'all', label: 'dedos', scaleType: 'pent', scaleMode: 'maj' };
+const MS = {
+  mode: 'acordes', key: 0, q: 'maj', shape: 'all', label: 'dedos', scaleType: 'pent', scaleMode: 'maj',
+  scaleView: 'cajas', str: 0, dyadLow: 2, dsel: -1,        // escalas: vista, cuerda, pareja de cuerdas, pareja elegida
+  tq: 'maj', tset: 1, tinv: 'all', tsel: -1,               // tríadas
+  link: 0                                                  // enlaces entre formas
+};
+const MODE_NAMES = { acordes: 'Acordes', escalas: 'Escalas', triadas: 'Tríadas', enlaces: 'Enlaces' };
+const INV_NAMES = ['Fundamental', '1ª inversión', '2ª inversión'];
+const NEUTRAL = '#e9edf3';
+function degFrets(notes) { return notes.map(function (n) { return n.fret; }).join('–'); }
 
 const Mastil = {
   id: 'mastil',
@@ -1519,17 +1753,17 @@ const Mastil = {
   render: function () {
     const root = this.root;
     clear(root);
-    const scales = MS.mode === 'escalas';
-    const q = scales ? MS.scaleMode : MS.q;
-    const minorish = Core.isMinorQ(q);
+    const mode = MS.mode, scales = mode === 'escalas', chordsMode = mode === 'acordes';
+    const q = scales ? MS.scaleMode : (mode === 'triadas' ? MS.tq : MS.q);
+    const cajas = !scales || MS.scaleView === 'cajas';
 
     // Si la forma elegida no existe en esta calidad, volver a "Todas".
-    if (!scales && MS.shape !== 'all' && !Core.SHAPES[MS.q][MS.shape]) MS.shape = 'all';
-    if (scales && MS.label === 'dedos') MS.label = 'notas';
+    if (chordsMode && MS.shape !== 'all' && !Core.SHAPES[MS.q][MS.shape]) MS.shape = 'all';
+    if (!chordsMode && MS.label === 'dedos') MS.label = mode === 'triadas' ? 'grados' : 'notas';
 
     // ---- controles ----
     const ctl = h('div', { class: 'card' });
-    ctl.appendChild(segControl([{ v: 'acordes', t: 'Acordes' }, { v: 'escalas', t: 'Escalas' }], MS.mode, function (v) { MS.mode = v; Mastil.render(); }, 'Qué ver'));
+    ctl.appendChild(segControl(Object.keys(MODE_NAMES).map(function (k) { return { v: k, t: MODE_NAMES[k] }; }), mode, function (v) { MS.mode = v; Mastil.render(); }, 'Qué ver'));
     ctl.appendChild(spacer(8));
     ctl.appendChild(labelEl('Tonalidad'));
     ctl.appendChild(keyGrid(MS.key, q, function (pc) { MS.key = pc; Mastil.render(); }));
@@ -1539,32 +1773,63 @@ const Mastil = {
       ctl.appendChild(h('div', { class: 'row wrap' },
         h('div', { class: 'grow' }, segControl([{ v: 'maj', t: 'Mayor' }, { v: 'min', t: 'Menor' }], MS.scaleMode, function (v) { MS.scaleMode = v; Mastil.render(); }, 'Modo')),
         h('div', { class: 'grow' }, segControl([{ v: 'pent', t: 'Pentatónica' }, { v: 'full', t: 'Completa' }], MS.scaleType, function (v) { MS.scaleType = v; Mastil.render(); }, 'Tipo de escala'))));
+      ctl.appendChild(spacer(8));
+      ctl.appendChild(labelEl('Cómo verla'));
+      ctl.appendChild(segControl([{ v: 'cajas', t: 'Cajas' }, { v: 'cuerda', t: 'Una cuerda' }, { v: 'terceras', t: 'Terceras' }, { v: 'sextas', t: 'Sextas' }], MS.scaleView, function (v) { MS.scaleView = v; MS.dsel = -1; if (v === 'sextas' && MS.dyadLow > 3) MS.dyadLow = 3; Mastil.render(); }, 'Vista de la escala'));
+      ctl.appendChild(spacer(8));
+      if (MS.scaleView === 'cuerda') {
+        ctl.appendChild(labelEl('Cuerda'));
+        ctl.appendChild(segControl([0, 1, 2, 3, 4, 5].map(function (i) { return { v: i, t: Core.STRING_LABEL[i] }; }), MS.str, function (v) { MS.str = v; Mastil.render(); }, 'Cuerda'));
+        ctl.appendChild(spacer(8));
+      } else if (MS.scaleView === 'terceras' || MS.scaleView === 'sextas') {
+        const six = MS.scaleView === 'sextas', n = six ? 4 : 5, opts = [];
+        for (let i = 0; i < n; i++) opts.push({ v: i, t: Core.STRING_LABEL[i].replace('ª', '') + '–' + Core.STRING_LABEL[i + (six ? 2 : 1)] });
+        ctl.appendChild(labelEl('Cuerdas'));
+        ctl.appendChild(segControl(opts, MS.dyadLow, function (v) { MS.dyadLow = v; MS.dsel = -1; Mastil.render(); }, 'Par de cuerdas'));
+        ctl.appendChild(spacer(8));
+      }
+    } else if (mode === 'triadas') {
+      ctl.appendChild(segControl([{ v: 'maj', t: 'Mayor' }, { v: 'min', t: 'Menor' }], MS.tq, function (v) { MS.tq = v; MS.tsel = -1; Mastil.render(); }, 'Tipo de tríada'));
+      ctl.appendChild(spacer(8));
+      ctl.appendChild(labelEl('Cuerdas'));
+      ctl.appendChild(segControl(Core.TRIAD_SETS.map(function (t, i) { return { v: i, t: t.label.replace(/ª/g, '') + 'ª' }; }), MS.tset, function (v) { MS.tset = v; MS.tsel = -1; Mastil.render(); }, 'Grupo de cuerdas'));
+      ctl.appendChild(spacer(8));
+      ctl.appendChild(labelEl('Inversión'));
+      ctl.appendChild(segControl([{ v: 'all', t: 'Todas' }, { v: '0', t: 'Fund.' }, { v: '1', t: '1ª' }, { v: '2', t: '2ª' }], MS.tinv, function (v) { MS.tinv = v; MS.tsel = -1; Mastil.render(); }, 'Inversión'));
+      ctl.appendChild(spacer(8));
+    } else if (mode === 'enlaces') {
+      const opts = Core.QUALITIES.map(function (k) { return { v: k, t: Core.QUALITY_LABEL[k] }; });
+      ctl.appendChild(segControl(opts, MS.q, function (v) { MS.q = v; MS.link = 0; Mastil.render(); }, 'Tipo de acorde'));
+      ctl.appendChild(spacer(8));
     } else {
       const opts = Core.QUALITIES.map(function (k) { return { v: k, t: Core.QUALITY_LABEL[k] }; });
       ctl.appendChild(segControl(opts, MS.q, function (v) { MS.q = v; Mastil.render(); }, 'Tipo de acorde'));
+      ctl.appendChild(spacer(8));
     }
-    ctl.appendChild(spacer(8));
-    ctl.appendChild(labelEl('Forma CAGED'));
-    const chips = h('div', { class: 'chips' });
-    chips.appendChild(toggleChip('Todas', MS.shape === 'all', function () { MS.shape = 'all'; Mastil.render(); }));
-    Core.SHAPE_ORDER.forEach(function (s) {
-      const avail = scales || !!Core.SHAPES[MS.q][s];
-      chips.appendChild(shapeChip(s, MS.shape === s, !avail, function (letter) { MS.shape = letter; Mastil.render(); }));
-    });
-    ctl.appendChild(chips);
+    if (cajas && (chordsMode || scales)) {
+      ctl.appendChild(labelEl('Forma CAGED'));
+      const chips = h('div', { class: 'chips' });
+      chips.appendChild(toggleChip('Todas', MS.shape === 'all', function () { MS.shape = 'all'; Mastil.render(); }));
+      Core.SHAPE_ORDER.forEach(function (sh) {
+        const avail = scales || !!Core.SHAPES[MS.q][sh];
+        chips.appendChild(shapeChip(sh, MS.shape === sh, !avail, function (letter) { MS.shape = letter; Mastil.render(); }));
+      });
+      ctl.appendChild(chips);
+    }
     root.appendChild(ctl);
-    const labelOpts = scales ? [{ v: 'notas', t: 'Notas' }, { v: 'grados', t: 'Grados' }] : [{ v: 'dedos', t: 'Dedos' }, { v: 'notas', t: 'Notas' }, { v: 'grados', t: 'Grados' }];
+    const labelOpts = chordsMode ? [{ v: 'dedos', t: 'Dedos' }, { v: 'notas', t: 'Notas' }, { v: 'grados', t: 'Grados' }] : [{ v: 'notas', t: 'Notas' }, { v: 'grados', t: 'Grados' }];
     const lab = h('div', { class: 'card', style: { padding: '10px 14px' } }, h('div', { class: 'row' }, h('span', { class: 'label grow', style: { margin: 0 } }, 'Mostrar'), h('div', { style: { flex: '2' } }, segControl(labelOpts, MS.label, function (v) { MS.label = v; Mastil.render(); }, 'Etiqueta en cada nota'))));
 
     if (scales) this.renderScales(root, q);
+    else if (mode === 'triadas') this.renderTriads(root);
+    else if (mode === 'enlaces') this.renderLinks(root);
     else this.renderChords(root, q);
     const bb = root.querySelector('.boardbox');
     if (bb) bb.parentNode.insertBefore(lab, bb.nextSibling);
-    void minorish;
   },
 
   tap: function (s, f) {
-    const q = MS.mode === 'escalas' ? MS.scaleMode : MS.q;
+    const q = MS.mode === 'escalas' ? MS.scaleMode : (MS.mode === 'triadas' ? MS.tq : MS.q);
     const midi = Core.OPEN_MIDI[s] + f;
     Sound.pluck(midi, null, { dur: 1.4, vel: 0.55 });
     const pc = Core.mod12(Core.OPEN_PC[s] + f);
@@ -1647,6 +1912,8 @@ const Mastil = {
     const flats = Core.useFlats(key, mode);
     const scaleName = (mode === 'maj' ? (type === 'pent' ? 'Pentatónica mayor' : 'Escala mayor') : (type === 'pent' ? 'Pentatónica menor' : 'Escala menor natural')) + ' de ' + Core.keyName(key, mode);
     const labelMode = MS.label === 'grados' ? 'grados' : 'notas';
+    if (MS.scaleView === 'cuerda') return this.renderOneString(root, scaleName, labelMode, flats);
+    if (MS.scaleView === 'terceras' || MS.scaleView === 'sextas') return this.renderDyads(root, scaleName, labelMode, flats);
 
     if (MS.shape === 'all') {
       const zones = [], seen = {}, notes = [];
@@ -1695,6 +1962,146 @@ const Mastil = {
     root.appendChild(info);
   },
 
+  // ---------- escala en una sola cuerda ----------
+  renderOneString: function (root, scaleName, labelMode, flats) {
+    const key = MS.key, mode = MS.scaleMode, type = MS.scaleType, s = MS.str;
+    const notes = Core.stringScale(key, mode, s, type);
+    root.appendChild(h('div', { class: 'boardbox' }, Board.render({ from: 0, to: 15, rowH: 38, layers: [{ type: 'scale', pos: { notes: notes }, mode: labelMode, flats: flats, color: NEUTRAL, r: 13 }], onTap: this.tap.bind(this), id: 'str' })));
+    const info = h('div', { class: 'card' });
+    info.appendChild(h('h2', { class: 'title' }, scaleName + ' en la ' + Core.STRING_LABEL[s] + ' cuerda'));
+    const offs = Core.scaleSet(mode, type), steps = offs.map(function (x, i) { return (i + 1 < offs.length ? offs[i + 1] : 12) - x; });
+    info.appendChild(h('p', { class: 'muted small', style: { marginTop: '6px' } }, 'En una sola cuerda ves la escala como una línea: cada traste de distancia es un semitono, dos trastes son un tono y tres, un tono y medio. Desde la raíz, los saltos son: ' + steps.join(' · ') + ' trastes. Los cuadrados son la raíz.'));
+    info.appendChild(h('p', { class: 'muted small', style: { marginTop: '6px' } }, 'Aprenderla en una cuerda te sirve para ubicar cualquier nota rápido: la misma línea se repite en las otras cuerdas, solo desplazada.'));
+    info.appendChild(h('div', { class: 'row wrap', style: { marginTop: '12px' } },
+      h('button', { type: 'button', class: 'btn primary', onclick: function () {
+        Sound.ensure();
+        const r0 = notes.filter(function (n) { return n.isRoot; })[0];
+        const start = r0 && r0.fret + 12 <= 15 ? r0.fret : (r0 ? r0.fret - 12 : 0);
+        const seq = notes.filter(function (n) { return n.fret >= start && n.fret <= start + 12; });
+        Sound.arpeggio(seq.map(function (n) { return Core.OPEN_MIDI[s] + n.fret; }), 0.3);
+      } }, '▶ Escuchar subiendo')));
+    root.appendChild(info);
+  },
+
+  // ---------- terceras y sextas ----------
+  renderDyads: function (root, scaleName, labelMode, flats) {
+    const key = MS.key, mode = MS.scaleMode, six = MS.scaleView === 'sextas';
+    const low = six ? Math.min(MS.dyadLow, 3) : MS.dyadLow;
+    const list = Core.diatonicDyads(key, mode, six ? '6' : '3', low);
+    const seen = {}, notes = [];
+    list.forEach(function (d) { d.notes.forEach(function (n) { const k = n.s + ':' + n.fret; if (!seen[k]) { seen[k] = 1; notes.push(n); } }); });
+    const layers = [{ type: 'scale', pos: { notes: notes }, mode: labelMode, flats: flats, color: NEUTRAL, r: 12 }];
+    if (MS.dsel >= 0 && list[MS.dsel]) layers.push({ type: 'marks', marks: list[MS.dsel].notes.map(function (n) { return { s: n.s, f: n.fret, kind: 'now', r: 18 }; }) });
+    root.appendChild(h('div', { class: 'boardbox' }, Board.render({ from: 0, to: 15, rowH: 38, layers: layers, onTap: this.tap.bind(this), id: 'dy' })));
+    const info = h('div', { class: 'card' });
+    info.appendChild(h('h2', { class: 'title' }, (six ? 'Sextas' : 'Terceras') + ' de ' + scaleName.replace(/^(Pentatónica|Escala) /, '').replace(/ de /, ' · ')));
+    info.appendChild(h('p', { class: 'muted small', style: { marginTop: '6px' } }, six
+      ? 'Sextas: dos notas de la escala en cuerdas salteadas (dejas una cuerda en medio sin tocar). Suenan abiertas y se usan mucho en melodías a dos voces.'
+      : 'Terceras: dos notas de la escala en cuerdas vecinas, una de cada dos. Es la armonía a dos voces más usada; las ves con las dos notas siempre dentro de la escala.'));
+    info.appendChild(h('p', { class: 'muted small', style: { marginTop: '6px' } }, 'Toca una pareja para oírla y verla marcada. «Grados» te dice qué nota de la escala es la de abajo y cuál la de arriba.'));
+    const grid = h('div', { class: 'chips', style: { marginTop: '10px' } });
+    list.forEach(function (d, i) {
+      const kind = six ? (d.semis === 9 ? '6ª mayor' : '6ª menor') : (d.semis === 4 ? '3ª mayor' : '3ª menor');
+      grid.appendChild(toggleChip(d.label + ' · tr. ' + d.notes.map(function (n) { return n.fret; }).join('/'), MS.dsel === i, function () {
+        Sound.ensure();
+        MS.dsel = MS.dsel === i ? -1 : i;
+        if (MS.dsel === i) d.notes.forEach(function (n) { Sound.pluck(Core.OPEN_MIDI[n.s] + n.fret, null, { dur: 1.4, vel: 0.5 }); });
+        Mastil.render();
+      }, { title: kind }));
+    });
+    info.appendChild(grid);
+    if (MS.dsel >= 0 && list[MS.dsel]) {
+      const d = list[MS.dsel];
+      info.appendChild(h('p', { style: { marginTop: '10px', fontWeight: '600' } }, d.label + ': ' + (six ? (d.semis === 9 ? 'sexta mayor' : 'sexta menor') : (d.semis === 4 ? 'tercera mayor' : 'tercera menor')) + ' (' + d.semis + ' semitonos) · cuerdas ' + d.notes.map(function (n) { return Core.STRING_LABEL[n.s]; }).join(' y ') + ', trastes ' + d.notes.map(function (n) { return n.fret; }).join(' y ') + '.'));
+    }
+    root.appendChild(info);
+  },
+
+  // ---------- tríadas de tres cuerdas ----------
+  renderTriads: function (root) {
+    const key = MS.key, q = MS.tq, set = Core.TRIAD_SETS[MS.tset], flats = Core.useFlats(key, q);
+    const labelMode = MS.label === 'grados' ? 'grados' : 'notas';
+    const all = Core.triads(key, q, set.low);
+    const list = all.filter(function (t) { return MS.tinv === 'all' || t.inv === +MS.tinv; });
+    if (MS.tsel >= list.length) MS.tsel = -1;
+    const colorOf = function (t) { return t.shapes.length ? SHAPE_BRIGHT[t.shapes[0]] : NEUTRAL; };
+    const info = h('div', { class: 'card' });
+    const sel = MS.tsel >= 0 ? list[MS.tsel] : null;
+    if (!sel) {
+      const layers = list.map(function (t) { return { type: 'scale', pos: { notes: t.notes }, mode: labelMode, flats: flats, color: colorOf(t), r: 12.5 }; });
+      root.appendChild(h('div', { class: 'boardbox' }, Board.render({ from: 0, to: 15, rowH: 38, layers: layers, onTap: this.tap.bind(this), id: 'tri' })));
+    } else {
+      const from = sel.lo > 1 ? sel.lo - 1 : 0, to = Math.max(from + 4, sel.hi + 1);
+      root.appendChild(h('div', { class: 'boardbox compact' }, Board.render({ from: from, to: to, rowH: 50, layers: [{ type: 'scale', pos: { notes: sel.notes }, mode: labelMode, flats: flats, color: colorOf(sel), r: 15 }], onTap: this.tap.bind(this), id: 'tri1' })));
+    }
+    info.appendChild(h('h2', { class: 'title' }, 'Tríadas de ' + Core.chordName(key, q) + ' en las cuerdas ' + set.label));
+    info.appendChild(h('p', { class: 'muted small', style: { marginTop: '6px' } }, 'Una tríada son solo tres notas del acorde (raíz, tercera y quinta) en tres cuerdas vecinas. Según cuál quede abajo cambia la inversión. Son ligeras, suenan claras y sirven para acompañar con pocas cuerdas y armar melodías con acordes. El color indica la forma CAGED a la que pertenece; sin color, no cae entera dentro de ninguna.'));
+    if (q === 'min') info.appendChild(h('p', { class: 'muted small', style: { marginTop: '6px' } }, 'En menor solo existen las formas E, A y D, por eso varias tríadas menores aparecen sin color.'));
+    const grid = h('div', { class: 'chips', style: { marginTop: '10px' } });
+    list.forEach(function (t, i) {
+      grid.appendChild(toggleChip(INV_NAMES[t.inv] + ' · tr. ' + degFrets(t.notes), MS.tsel === i, function () { MS.tsel = MS.tsel === i ? -1 : i; if (MS.tsel >= 0) Store.bump('view:triadas', true); Mastil.render(); }));
+    });
+    info.appendChild(grid);
+    if (sel) {
+      const rows = sel.notes.slice().reverse().map(function (n) {
+        return h('tr', null, h('td', null, Core.STRING_LABEL[n.s]), h('td', { class: 'num' }, String(n.fret)), h('td', null, Core.noteName(n.pc, flats)), h('td', null, n.degree));
+      });
+      info.appendChild(h('table', { class: 'notes', style: { marginTop: '10px' } },
+        h('thead', null, h('tr', null, h('th', null, 'Cuerda'), h('th', null, 'Traste'), h('th', null, 'Nota'), h('th', null, 'Grado'))),
+        h('tbody', null, rows)));
+      const where = sel.shapes.length ? 'Cabe dentro de la forma de ' + sel.shapes.join(' y ') + '.' : 'No cabe entera en una forma menor; queda en la zona de la forma de ' + sel.near + '.';
+      info.appendChild(h('p', { class: 'muted small', style: { marginTop: '8px' } }, where));
+      const acts = h('div', { class: 'row wrap', style: { marginTop: '12px' } },
+        h('button', { type: 'button', class: 'btn primary', onclick: function () { Sound.ensure(); Sound.strum(sel.notes.map(function (n) { return Core.OPEN_MIDI[n.s] + n.fret; }), null, { dur: 1.6, gap: 0.02 }); } }, '▶ Escuchar'),
+        h('button', { type: 'button', class: 'btn', onclick: function () { Sound.ensure(); Sound.arpeggio(sel.notes.map(function (n) { return Core.OPEN_MIDI[n.s] + n.fret; }), 0.3); } }, 'Arpegio'));
+      if (sel.shapes.length) acts.appendChild(h('button', { type: 'button', class: 'btn ghost', onclick: function () { MS.mode = 'acordes'; MS.q = q; MS.shape = sel.shapes[0]; Mastil.render(); } }, 'Ver la forma completa'));
+      info.appendChild(acts);
+    } else {
+      info.appendChild(h('div', { class: 'row wrap', style: { marginTop: '12px' } },
+        h('button', { type: 'button', class: 'btn', onclick: function () {
+          Sound.ensure();
+          list.forEach(function (t, i) { Sound.strum(t.notes.map(function (n) { return Core.OPEN_MIDI[n.s] + n.fret; }), Sound.now() + 0.05 + i * 1.1, { dur: 1.1, gap: 0.02 }); });
+        } }, '▶ Escucharlas de grave a agudo')));
+    }
+    root.appendChild(info);
+  },
+
+  // ---------- enlaces entre formas vecinas ----------
+  renderLinks: function (root) {
+    const key = MS.key, q = MS.q, flats = Core.useFlats(key, q);
+    const links = Core.neighborLinks(q, key);
+    if (MS.link >= links.length) MS.link = 0;
+    const L = links[MS.link], a = L.a, b = L.b;
+    const labelMode = MS.label === 'grados' ? 'grados' : 'notas';
+    const stacked = Board.stackVoicings([a, b]);
+    const zones = [a, b].map(function (v) { return { lo: v.lo, hi: v.hi, color: SHAPE_BRIGHT[v.shape], letter: v.shape }; });
+    const layers = [{ type: 'zones', zones: zones }].concat(stacked.map(function (v) { return { type: 'voicing', v: v, mode: labelMode, r: 13.5 }; }));
+    layers.push({ type: 'marks', marks: L.shared.map(function (n) { return { s: n.s, f: n.fret, kind: 'now', r: 18 }; }) });
+    const from = Math.max(0, Math.min(a.lo, b.lo) - 1), to = Math.min(15, Math.max(a.hi, b.hi) + 1);
+    root.appendChild(h('div', { class: 'boardbox' }, Board.render({ from: from, to: Math.max(to, from + 5), rowH: 44, layers: layers, onTap: this.tap.bind(this), id: 'lnk' })));
+    const info = h('div', { class: 'card' });
+    const row = h('div', { class: 'chips' });
+    links.forEach(function (l, i) {
+      row.appendChild(toggleChip(l.a.shape + ' → ' + l.b.shape, MS.link === i, function () { MS.link = i; Store.bump('view:enlaces', true); Mastil.render(); }));
+    });
+    info.appendChild(row);
+    info.appendChild(h('h2', { class: 'title', style: { marginTop: '10px' } }, 'De la forma de ' + a.shape + ' a la de ' + b.shape + ' en ' + Core.chordName(key, q)));
+    const nm = function (n) { return Core.noteName(n.pc, flats) + ' (' + Core.STRING_LABEL[n.s] + ', traste ' + n.fret + ')'; };
+    info.appendChild(h('p', { class: 'muted small', style: { marginTop: '6px' } }, L.shared.length
+      ? 'Comparten ' + (L.shared.length === 1 ? 'una nota' : L.shared.length + ' notas') + ' (círculo blanco): ' + L.shared.map(nm).join('; ') + '. Úsalas de pivote: mantén esa nota y mueve la mano hasta que la otra forma encaje.'
+      : 'No comparten ninguna nota en la misma posición. Mira dónde queda la raíz de cada una para orientarte.'));
+    info.appendChild(h('p', { class: 'muted small', style: { marginTop: '6px' } }, L.gap > 0 ? 'Entre las dos zonas hay ' + L.gap + (L.gap === 1 ? ' traste libre.' : ' trastes libres.') : (L.gap === 0 ? 'Las zonas se tocan: una empieza donde termina la otra.' : 'Las zonas se solapan en ' + (-L.gap) + (L.gap === -1 ? ' traste' : ' trastes') + ': puedes tocar ambas sin mover mucho la mano.')));
+    info.appendChild(h('p', { class: 'muted small', style: { marginTop: '6px' } }, 'La forma de ' + a.shape + ' queda ' + (a.offset === 0 ? 'al aire' : 'con ' + fretText(a.offset)) + ' y la de ' + b.shape + ' ' + (b.offset === 0 ? 'al aire' : 'con ' + fretText(b.offset)) + '.'));
+    info.appendChild(h('div', { class: 'row wrap', style: { marginTop: '12px' } },
+      h('button', { type: 'button', class: 'btn primary', onclick: function () {
+        Sound.ensure(); Store.bump('view:enlaces', true);
+        Sound.strum(Sound.voicingMidis(a), Sound.now() + 0.05, { dur: 1.4 });
+        Sound.strum(Sound.voicingMidis(b), Sound.now() + 1.5, { dur: 1.4 });
+      } }, '▶ Escuchar una y otra'),
+      h('button', { type: 'button', class: 'btn', onclick: function () { Nav.go('retos', { drill: 'acorde', cfg: { qualities: [q], shapes: [a.shape, b.shape] } }); } }, 'Practicar estas dos')));
+    root.appendChild(info);
+  },
+
   scaleExtra: function (mode, key) {
     if (mode !== 'min') return h('span');
     return h('p', { class: 'muted small', style: { marginTop: '6px' } }, Core.keyName(key, 'min') + ' menor usa las mismas notas y cajas que su relativa mayor, ' + Core.keyName(Core.mod12(key + 3), 'maj') + ' mayor. Por eso las cajas se nombran con las formas de ese acorde.');
@@ -1729,7 +2136,7 @@ function chordBoard(v, mode, rowH) {
 // ======================================================================
 // 1. Toca el acorde
 // ======================================================================
-const ACORDE = { qualities: ['maj', 'min'], pos: 'open', shapes: ['C', 'A', 'G', 'E', 'D'], mode: 'guia' };
+const ACORDE = { qualities: ['maj', 'min'], pos: 'open', shapes: ['C', 'A', 'G', 'E', 'D'], mode: 'guia', ids: null };
 
 function buildPool(cfg) {
   const pool = [];
@@ -1740,7 +2147,9 @@ function buildPool(cfg) {
         const v = Core.voicing(sh, q, k);
         if (cfg.pos === 'open' && v.offset !== 0) continue;
         if (cfg.pos === 'low' && v.hi > 5) continue;
-        pool.push({ shape: sh, q: q, key: k, v: v, id: sh + ':' + q + ':' + k });
+        const id = sh + ':' + q + ':' + k;
+        if (cfg.ids && cfg.ids.indexOf(id) < 0) continue;
+        pool.push({ shape: sh, q: q, key: k, v: v, id: id });
       }
     });
   });
@@ -1751,16 +2160,20 @@ const AcordeDrill = {
   title: 'Toca el acorde',
   mount: function (root, cfg) {
     this.root = root;
+    ACORDE.ids = (cfg && cfg.ids) ? cfg.ids.slice() : null;
+    this.title = (cfg && cfg.title) || 'Toca el acorde';
     if (cfg) {
       if (cfg.qualities) ACORDE.qualities = cfg.qualities.slice();
       if (cfg.shapes) { ACORDE.shapes = cfg.shapes.slice(); ACORDE.pos = 'all'; }
       if (cfg.mode) ACORDE.mode = cfg.mode;
       if (cfg.pos) ACORDE.pos = cfg.pos;
     }
+    if (ACORDE.ids) return this.run();
     this.setup();
   },
   setup: function () {
     const self = this, root = this.root;
+    ACORDE.ids = null; this.title = 'Toca el acorde';
     clear(root);
     root.appendChild(drillHead(this.title));
     const card = h('div', { class: 'card' });
@@ -1829,7 +2242,10 @@ const AcordeDrill = {
   weight: function (it) {
     const c = Store.count('a:' + it.id);
     if (!c.att) return 3;
-    return 1 + 3 * (1 - c.ok / c.att) + (c.att < 3 ? 1 : 0);
+    let w = 1 + 3 * (1 - c.ok / c.att) + (c.att < 3 ? 1 : 0);
+    const sp = Store.speedOf('a:' + it.id);
+    if (sp) w += 2 * clamp((sp.ms - 2500) / 5000, 0, 1); // los acordes en los que tardas más salen más seguido
+    return w;
   },
   next: function () {
     clearTimeout(this.auto);
@@ -1878,6 +2294,8 @@ const AcordeDrill = {
       h('button', { type: 'button', class: 'btn ghost', onclick: function () { self.skip(); } }, 'Saltar')));
     root.appendChild(spacer());
     root.appendChild(h('button', { type: 'button', class: 'btn ghost block', onclick: function () { self.finish(); } }, 'Terminar y ver resumen'));
+    root.appendChild(spacer(10));
+    root.appendChild(micNotice());
   },
   reveal: function () {
     if (!this.counted) this.record(false);
@@ -1893,7 +2311,9 @@ const AcordeDrill = {
     if (this.done) return;
     this.done = true;
     const secs = (performance.now() - this.qStart) / 1000;
-    if (!this.counted) this.record(true);
+    const first = !this.counted;
+    if (first) this.record(true);
+    if (first && !manual) Store.addSpeed('a:' + this.item.id, secs * 1000);
     Sound.beep(988, null, 0.18);
     this.fb.hidden = false; this.fb.className = 'feedback ok';
     this.fb.textContent = '¡Correcto!' + (manual ? ' (marcado a mano)' : ' ' + secs.toFixed(1) + ' s');
@@ -1943,6 +2363,24 @@ const AcordeDrill = {
 // ======================================================================
 const CAMBIOS = { a: 'G:maj', b: 'C:maj', dur: 60, metro: false, bpm: 60 };
 function parseRef(id) { const p = id.split(':'); return { shape: p[0], q: p[1], key: Core.SHAPE_ROOT_PC[p[0]] }; }
+function pairKey() { return [CAMBIOS.a, CAMBIOS.b].sort().join('>'); }
+function pairLabel() { const a = parseRef(CAMBIOS.a), b = parseRef(CAMBIOS.b); return Core.chordName(a.key, a.q, 'short') + ' ↔ ' + Core.chordName(b.key, b.q, 'short'); }
+// Historial y meta del par elegido (barras en tinta, sin colores).
+function historyBlock() {
+  const pair = pairKey(), list = Store.changesOf(pair), best = Store.bestOf('chg:clean:' + pair);
+  const goal = best >= 30 ? 60 : 30;
+  const box = h('div', { style: { marginTop: '12px' } });
+  box.appendChild(h('div', { class: 'row' }, labelEl('Cambios limpios por minuto'), h('span', { class: 'grow' }), h('b', { class: 'num' }, best + ' / ' + goal)));
+  box.appendChild(progressBar(best / goal, best >= goal));
+  if (list.length) {
+    const last = list.slice(-10), max = Math.max(goal, Math.max.apply(null, last.map(function (r) { return r.cpm; })));
+    const bars = h('div', { class: 'hist', role: 'img', 'aria-label': 'Tus últimos intentos con este par de acordes' });
+    last.forEach(function (r) { bars.appendChild(h('i', { title: r.cpm + ' limpios por minuto', style: { height: Math.max(6, Math.round(r.cpm / max * 100)) + '%' } })); });
+    box.appendChild(bars);
+    box.appendChild(h('p', { class: 'small muted', style: { marginTop: '4px' } }, 'Últimos intentos: ' + last.slice(-5).map(function (r) { return r.cpm; }).join(' · ') + '. Meta: ' + goal + (goal === 30 ? ' (después, 60).' : ' (con 60 por minuto ya es más que suficiente para empezar).')));
+  } else box.appendChild(h('p', { class: 'small muted', style: { marginTop: '6px' } }, 'Aún no hay intentos con este par. Primera meta: 30 cambios limpios en un minuto; después, 60. Un cambio es pasar de un acorde al otro.'));
+  return box;
+}
 function openChordList() {
   const out = [];
   Core.QUALITIES.forEach(function (q) { Core.shapesFor(q).forEach(function (sh) { out.push({ id: sh + ':' + q, label: Core.chordName(Core.SHAPE_ROOT_PC[sh], q, 'short') }); }); });
@@ -1957,16 +2395,20 @@ const CambiosDrill = {
     clear(root);
     root.appendChild(drillHead(this.title));
     const list = openChordList();
+    const histBox = h('div');
+    const refreshHist = function () { clear(histBox); histBox.appendChild(historyBlock()); };
     const mkSelect = function (key) {
       const s = h('select', { 'aria-label': key === 'a' ? 'Primer acorde' : 'Segundo acorde' });
       list.forEach(function (o) { const op = h('option', { value: o.id }, o.label); if (o.id === CAMBIOS[key]) op.selected = true; s.appendChild(op); });
-      s.addEventListener('change', function () { CAMBIOS[key] = s.value; });
+      s.addEventListener('change', function () { CAMBIOS[key] = s.value; refreshHist(); });
       return s;
     };
     const card = h('div', { class: 'card' });
     card.appendChild(h('p', { class: 'small muted' }, 'Alterna entre dos acordes abiertos todo lo que puedas y limpio. Lo importante no es la velocidad al inicio: es que cada cambio suene bien.'));
     card.appendChild(spacer());
     card.appendChild(h('div', { class: 'cols2' }, h('label', { class: 'field' }, h('span', null, 'Acorde A'), mkSelect('a')), h('label', { class: 'field' }, h('span', null, 'Acorde B'), mkSelect('b'))));
+    refreshHist();
+    card.appendChild(histBox);
     card.appendChild(spacer());
     card.appendChild(labelEl('Duración'));
     card.appendChild(segControl([{ v: 30, t: '30 s' }, { v: 60, t: '60 s' }, { v: 120, t: '2 min' }], CAMBIOS.dur, function (v) { CAMBIOS.dur = v; }, 'Duración'));
@@ -1999,7 +2441,7 @@ const CambiosDrill = {
   start: function () {
     const self = this, root = this.root;
     this.A = parseRef(CAMBIOS.a); this.B = parseRef(CAMBIOS.b);
-    this.count = 0; this.t = 0; this.ignoreUntil = performance.now() + 500; this.okRun = 0; this.running = true;
+    this.count = 0; this.sloppy = 0; this.t = 0; this.ignoreUntil = performance.now() + 500; this.okRun = 0; this.running = true;
     this.endAt = performance.now() + CAMBIOS.dur * 1000;
     Mic.need = { chord: true, pitch: false };
     this.unsub = Mic.subscribe(function (f) { self.onFrame(f); });
@@ -2022,6 +2464,9 @@ const CambiosDrill = {
     this.hear = h('p', { class: 'small muted', style: { minHeight: '20px', marginBottom: '8px' } }, Mic.state === 'on' ? 'Escuchando…' : '');
     root.appendChild(this.hear);
     root.appendChild(h('button', { type: 'button', class: 'btn primary big block', onclick: function () { self.change(true); } }, 'Cambié ✓ (a mano)'));
+    this.dirtyBtn = h('button', { type: 'button', class: 'btn block', style: { marginTop: '8px' }, onclick: function () { self.dirty(); } }, 'Sonó sucio ✗ (0)');
+    root.appendChild(this.dirtyBtn);
+    root.appendChild(h('p', { class: 'small muted', style: { marginTop: '6px' } }, 'Si un cambio sonó con cuerdas apagadas o zumbidos, márcalo: solo cuentan los limpios. Cambios sucios repetidos entrenan cambios sucios.'));
     root.appendChild(spacer());
     root.appendChild(h('button', { type: 'button', class: 'btn ghost block', onclick: function () { self.finish(true); } }, 'Detener'));
     this.showTarget();
@@ -2030,7 +2475,7 @@ const CambiosDrill = {
       if (left <= 0) { self.finish(false); return; }
       self.timeEl.textContent = fmtTime(Math.ceil(left));
       const el = (CAMBIOS.dur - left);
-      if (el > 5) self.rate.textContent = String(Math.round(self.count * 60 / el));
+      if (el > 5) self.rate.textContent = String(Math.max(0, Math.round((self.count - self.sloppy) * 60 / el)));
     }, 200);
   },
   cur: function () { return this.t % 2 === 0 ? this.A : this.B; },
@@ -2049,6 +2494,11 @@ const CambiosDrill = {
     if (manual) Sound.click(null, false);
     this.showTarget();
   },
+  dirty: function () {
+    if (!this.running || this.sloppy >= this.count) return;
+    this.sloppy++;
+    this.dirtyBtn.textContent = 'Sonó sucio ✗ (' + this.sloppy + ')';
+  },
   onFrame: function (f) {
     if (!this.running || performance.now() < this.ignoreUntil) return;
     if (!f.loud) { this.okRun = 0; return; }
@@ -2058,19 +2508,30 @@ const CambiosDrill = {
     if (ver && ver.ok) { this.okRun++; if (this.okRun >= 2) this.change(false); } else this.okRun = 0;
   },
   finish: function (early) {
-    const n = this.count, dur = early ? Math.max(1, CAMBIOS.dur - (this.endAt - performance.now()) / 1000) : CAMBIOS.dur;
+    const n = this.count, dirty = this.sloppy, clean = Math.max(0, n - dirty);
+    const dur = early ? Math.max(1, CAMBIOS.dur - (this.endAt - performance.now()) / 1000) : CAMBIOS.dur;
     this.stop();
-    const cpm = Math.round(n * 60 / dur);
+    const cpm = Math.round(n * 60 / dur), cleanCpm = Math.round(clean * 60 / dur);
     const key = 'chg:' + CAMBIOS.a + '>' + CAMBIOS.b + ':' + CAMBIOS.dur;
+    const pair = pairKey(), goalBefore = Store.bestOf('chg:clean:' + pair) >= 30 ? 60 : 30;
     const prev = Store.bestOf(key);
     const isBest = !early && Store.setBest(key, n);
-    if (!early) { Store.bump('chg:runs', true); Store.setBest('chg:cpm', cpm); }
+    let goalMsg = '';
+    if (!early || dur >= 20) {
+      Store.pushChanges(pair, { d: Store.today(), n: n, clean: clean, dur: Math.round(dur), cpm: cleanCpm, mic: Mic.state === 'on' });
+      const newBest = Store.setBest('chg:clean:' + pair, cleanCpm);
+      if (cleanCpm >= goalBefore) goalMsg = goalBefore === 30 ? '¡Meta de 30 limpios por minuto lograda! La siguiente es 60.' : '¡Llegaste a 60 limpios por minuto con este par! Ya no hace falta más velocidad: mejora otros cambios.';
+      else if (newBest) goalMsg = 'Nuevo mejor con este par: ' + cleanCpm + ' limpios por minuto.';
+    }
+    if (!early) { Store.bump('chg:runs', true); Store.setBest('chg:cpm', cleanCpm); }
     const root = this.root; clear(root);
     root.appendChild(drillHead(this.title));
     const card = h('div', { class: 'card' });
-    card.appendChild(labelEl('Resultado'));
-    card.appendChild(h('div', { class: 'bigchord' }, n + ' cambios'));
-    card.appendChild(h('p', { class: 'muted', style: { marginTop: '4px' } }, cpm + ' por minuto' + (isBest ? ' · ¡nueva mejor marca con este par!' : (prev ? ' · tu mejor con este par: ' + prev : ''))));
+    card.appendChild(labelEl('Resultado · ' + pairLabel()));
+    card.appendChild(h('div', { class: 'bigchord' }, clean + ' limpios'));
+    card.appendChild(h('p', { class: 'muted', style: { marginTop: '4px' } }, n + (n === 1 ? ' cambio' : ' cambios') + ' en total' + (dirty ? ', ' + dirty + (dirty === 1 ? ' sucio' : ' sucios') : '') + ' · ' + cleanCpm + ' limpios por minuto' + (isBest ? ' · ¡nueva mejor marca de cambios con este par!' : (prev ? ' · tu mejor total: ' + prev : ''))));
+    if (goalMsg) card.appendChild(h('p', { class: 'feedback ok', style: { marginTop: '10px' } }, goalMsg));
+    card.appendChild(historyBlock());
     card.appendChild(h('p', { class: 'small muted', style: { marginTop: '10px' } }, 'Si algún cambio se traba, baja la velocidad y mira dónde se atrasa un dedo: suele ser siempre el mismo. Repite solo ese movimiento.'));
     card.appendChild(h('div', { class: 'row wrap', style: { marginTop: '12px' } },
       h('button', { type: 'button', class: 'btn primary', onclick: function () { Sound.ensure(); CambiosDrill.countdown(); } }, 'Repetir'),
@@ -2480,7 +2941,159 @@ const OidoDrill = {
 // ======================================================================
 // Menú de retos
 // ======================================================================
-const DRILLS = { acorde: AcordeDrill, cambios: CambiosDrill, mapa: MapaDrill, escala: EscalaDrill, oido: OidoDrill };
+// ======================================================================
+// 6. Cuerda por cuerda (revisión de limpieza del acorde)
+// ======================================================================
+const CUERDAS = { id: 'E:maj', off: 0 };
+
+function cuerdasVoicing() {
+  const p = parseRef(CUERDAS.id);
+  return Core.voicing(p.shape, p.q, Core.mod12(Core.SHAPE_ROOT_PC[p.shape] + CUERDAS.off));
+}
+function cuerdasOffsets(id) {
+  const p = parseRef(id), out = [];
+  for (let o = 0; o <= 8; o++) {
+    const v = Core.voicing(p.shape, p.q, Core.mod12(Core.SHAPE_ROOT_PC[p.shape] + o));
+    const top = Math.max.apply(null, v.notes.map(function (n) { return Core.OPEN_MIDI[n.s] + n.fret; }));
+    if (top <= 79 && v.offset === o) out.push(o);
+  }
+  return out;
+}
+
+const CuerdasDrill = {
+  title: 'Cuerda por cuerda',
+  mount: function (root) { this.root = root; this.setup(); },
+  setup: function () {
+    const self = this, root = this.root;
+    clear(root);
+    root.appendChild(drillHead(this.title));
+    const card = h('div', { class: 'card' });
+    card.appendChild(h('p', { class: 'small muted' }, 'Con el acorde ya armado, toca una cuerda a la vez, de la más grave a la más aguda. Yo reviso que cada una suene con su nota: así encuentras la que zumba o queda apagada. Primero limpieza; la velocidad viene después.'));
+    card.appendChild(spacer());
+    const prev = h('div', { style: { marginTop: '10px' } });
+    const refresh = function () {
+      const offs = cuerdasOffsets(CUERDAS.id);
+      if (offs.indexOf(CUERDAS.off) < 0) CUERDAS.off = offs[0] || 0;
+      clear(offsSel);
+      offs.forEach(function (o) { const op = h('option', { value: String(o) }, o === 0 ? 'Al aire (sin cejilla)' : 'Cejilla en el traste ' + o); if (o === CUERDAS.off) op.selected = true; offsSel.appendChild(op); });
+      clear(prev);
+      const v = cuerdasVoicing();
+      prev.appendChild(h('p', { class: 'small muted', style: { marginBottom: '6px' } }, Core.chordName(v.keyPc, v.quality, 'short') + ' · ' + voicingSummary(v)));
+      prev.appendChild(chordBoard(v, 'dedos', 34));
+    };
+    const chordSel = h('select', { 'aria-label': 'Acorde' });
+    openChordList().forEach(function (o) { const op = h('option', { value: o.id }, o.label); if (o.id === CUERDAS.id) op.selected = true; chordSel.appendChild(op); });
+    const offsSel = h('select', { 'aria-label': 'Posición' });
+    chordSel.addEventListener('change', function () { CUERDAS.id = chordSel.value; CUERDAS.off = 0; refresh(); });
+    offsSel.addEventListener('change', function () { CUERDAS.off = +offsSel.value; refresh(); });
+    card.appendChild(h('div', { class: 'cols2' }, h('label', { class: 'field' }, h('span', null, 'Forma'), chordSel), h('label', { class: 'field' }, h('span', null, 'Posición'), offsSel)));
+    refresh();
+    card.appendChild(prev);
+    root.appendChild(card);
+    root.appendChild(micNotice('Con el micrófono oigo qué cuerda suena mal.'));
+    root.appendChild(h('button', { type: 'button', class: 'btn primary big block', style: { marginTop: '12px' }, onclick: function () { Sound.ensure(); self.run(); } }, '▶ Empezar'));
+    root.appendChild(spacer());
+    root.appendChild(Tips.hint('cuerdas'));
+  },
+  run: function () {
+    const self = this, v = cuerdasVoicing();
+    this.v = v;
+    this.strings = v.notes.slice().sort(function (a, b) { return a.s - b.s; }).map(function (n) { return { s: n.s, midi: Core.OPEN_MIDI[n.s] + n.fret, res: null, tries: 0 }; });
+    this.i = 0; this.running = true;
+    Mic.need = { chord: false, pitch: true };
+    this.unsub = Mic.subscribe(function (f) { self.onFrame(f); });
+    Practice.on('retos');
+    this.render();
+  },
+  strName: function (st) { return Core.STRING_LABEL[st.s] + ' cuerda'; },
+  render: function () {
+    const self = this, root = this.root, st = this.strings[this.i];
+    clear(root);
+    root.appendChild(drillHead(this.title));
+    const row = h('div', { class: 'seq', style: { marginBottom: '10px' } });
+    this.strings.forEach(function (x, k) {
+      row.appendChild(h('span', { class: 'pill', style: { outline: k === self.i ? '2px solid var(--text)' : 'none' } }, Core.STRING_LABEL[x.s], h('i', { class: 'mk' }, x.res === 'ok' ? ' ✓' : (x.res === 'bad' ? ' ✗' : ''))));
+    });
+    root.appendChild(row);
+    const card = h('div', { class: 'card' });
+    card.appendChild(labelEl('Toca solo la ' + this.strName(st)));
+    const pc = Core.mod12(st.midi);
+    card.appendChild(h('div', { class: 'bigchord' }, 'Debe sonar ' + Core.noteName(pc, Core.useFlats(this.v.keyPc, this.v.quality))));
+    card.appendChild(h('p', { class: 'small muted', style: { marginTop: '6px' } }, 'Mantén el acorde armado, toca la cuerda con calma y déjala sonar un par de segundos.'));
+    root.appendChild(card);
+    root.appendChild(chordBoard(this.v, 'dedos', 34));
+    this.hear = h('p', { class: 'small muted', style: { minHeight: '20px', margin: '8px 0' } }, Mic.state === 'on' ? 'Escuchando…' : '');
+    root.appendChild(this.hear);
+    this.fb = h('div', { class: 'feedback', hidden: true, style: { marginBottom: '10px' } });
+    root.appendChild(this.fb);
+    root.appendChild(h('div', { class: 'row wrap' },
+      h('button', { type: 'button', class: 'btn', onclick: function () { self.ignoreUntil = performance.now() + 1800; Sound.pluck(st.midi, null, { dur: 1.6 }); } }, '▶ Escuchar'),
+      h('button', { type: 'button', class: 'btn primary grow', onclick: function () { self.done(true, true); } }, 'Sonó bien'),
+      h('button', { type: 'button', class: 'btn ghost', onclick: function () { self.done(false, true); } }, 'Sonó mal')));
+    root.appendChild(spacer());
+    root.appendChild(h('button', { type: 'button', class: 'btn ghost block', onclick: function () { self.summary(); } }, 'Terminar'));
+    this.ignoreUntil = performance.now() + 600; this.okRun = 0; this.badRun = 0; this.lastBad = null; this.fin = false;
+  },
+  onFrame: function (f) {
+    if (!this.running || this.fin) return;
+    if (performance.now() < this.ignoreUntil) return;
+    const st = this.strings[this.i];
+    if (!f.loud || !f.pitch) { this.okRun = 0; this.badRun = 0; if (this.hear && this.hear.isConnected) this.hear.textContent = f.loud ? 'Oigo algo, pero no una nota clara (¿zumbido o cuerdas juntas?).' : 'Escuchando…'; return; }
+    const p = f.pitch, d = Math.abs(p.nearestMidi - st.midi);
+    const sameNote = (d === 0 || d === 12) && Math.abs(p.cents) < 40;
+    if (this.hear && this.hear.isConnected) this.hear.textContent = 'Oigo: ' + Core.noteName(p.note, Core.useFlats(this.v.keyPc, this.v.quality));
+    if (sameNote) { this.okRun++; this.badRun = 0; if (this.okRun >= 2) this.done(true, false); }
+    else {
+      this.okRun = 0;
+      this.badRun = (this.lastBad === p.nearestMidi) ? this.badRun + 1 : 1; this.lastBad = p.nearestMidi;
+      if (this.badRun === 3 && this.fb.isConnected) {
+        this.fb.hidden = false; this.fb.className = 'feedback bad';
+        this.fb.textContent = 'Oigo ' + Core.noteName(p.note, Core.useFlats(this.v.keyPc, this.v.quality)) + ' y esperaba ' + Core.noteName(Core.mod12(st.midi), Core.useFlats(this.v.keyPc, this.v.quality)) + '. Revisa que ningún dedo roce la cuerda y que estés tocando la ' + Core.STRING_LABEL[st.s] + '. Puedes repetirla.';
+      }
+    }
+  },
+  done: function (ok, manual) {
+    if (this.fin) return;
+    this.fin = true;
+    const self = this, st = this.strings[this.i];
+    st.res = ok ? 'ok' : 'bad';
+    Store.bump('cp:str:' + st.s, ok);
+    if (ok) { Sound.beep(988, null, 0.15); this.fb.hidden = false; this.fb.className = 'feedback ok'; this.fb.textContent = manual ? '¡Anotada!' : '¡Limpia!'; }
+    this.auto = setTimeout(function () {
+      if (!self.running) return;
+      if (self.i >= self.strings.length - 1) self.summary(); else { self.i++; self.render(); }
+    }, ok ? 800 : 300);
+  },
+  summary: function () {
+    clearTimeout(this.auto);
+    const sts = this.strings.filter(function (x) { return x.res; }), good = sts.filter(function (x) { return x.res === 'ok'; });
+    const all = sts.length === this.strings.length && good.length === sts.length;
+    const v = this.v;
+    this.stop();
+    if (sts.length) { Store.bump('cp:chord', all); }
+    const root = this.root; clear(root);
+    root.appendChild(drillHead(this.title));
+    const card = h('div', { class: 'card' });
+    card.appendChild(labelEl('Resultado · ' + Core.chordName(v.keyPc, v.quality, 'short')));
+    card.appendChild(h('div', { class: 'bigchord' }, good.length + ' de ' + this.strings.length + ' limpias'));
+    const bad = sts.filter(function (x) { return x.res === 'bad'; });
+    if (bad.length) card.appendChild(h('p', { class: 'muted', style: { marginTop: '6px' } }, 'Revisa la ' + bad.map(function (x) { return Core.STRING_LABEL[x.s]; }).join(', ') + '. Casi siempre es un dedo que roza la cuerda de al lado, poca presión cerca del traste o una cuerda al aire que quedó apagada.'));
+    else if (all) card.appendChild(h('p', { class: 'feedback ok', style: { marginTop: '8px' } }, 'Acorde limpio. Ahora pruébalo en «Cambios en 60 s».'));
+    else card.appendChild(h('p', { class: 'muted', style: { marginTop: '6px' } }, 'Terminaste antes de revisar todas las cuerdas.'));
+    card.appendChild(h('div', { class: 'row wrap', style: { marginTop: '12px' } },
+      h('button', { type: 'button', class: 'btn primary', onclick: function () { Sound.ensure(); CuerdasDrill.run(); } }, 'Repetir'),
+      h('button', { type: 'button', class: 'btn', onclick: function () { CuerdasDrill.setup(); } }, 'Cambiar acorde')));
+    root.appendChild(card);
+  },
+  stop: function () {
+    this.running = false; clearTimeout(this.auto);
+    if (this.unsub) { this.unsub(); this.unsub = null; }
+    Mic.need = { chord: true, pitch: false };
+    Practice.off('retos');
+  }
+};
+
+const DRILLS = { acorde: AcordeDrill, cambios: CambiosDrill, cuerdas: CuerdasDrill, mapa: MapaDrill, escala: EscalaDrill, oido: OidoDrill };
 
 const Retos = {
   id: 'retos', root: null, cur: null,
@@ -2517,7 +3130,8 @@ const Retos = {
     };
     const ok = function (n) { const c = Store.count(n); return c.att ? c.ok + ' de ' + c.att + ' correctas' : ''; };
     root.appendChild(item('acorde', 'acorde', 'Toca el acorde', 'Te digo un acorde y una forma; lo tocas.', ok('drill:open') || ok('drill:moved')));
-    root.appendChild(item('cambios', 'cambios', 'Cambios en 60 s', 'Cuántos cambios limpios haces entre dos acordes.', Store.bestOf('chg:cpm') ? 'Mejor: ' + Store.bestOf('chg:cpm') + ' por minuto' : ''));
+    root.appendChild(item('cambios', 'cambios', 'Cambios en 60 s', 'Cuántos cambios limpios haces entre dos acordes.', Store.bestOf('chg:cpm') ? 'Mejor: ' + Store.bestOf('chg:cpm') + ' limpios por minuto' : ''));
+    root.appendChild(item('cuerdas', 'cuerda', 'Cuerda por cuerda', 'Revisa que cada cuerda del acorde suene limpia.', Store.count('cp:chord').att ? Store.count('cp:chord').ok + ' de ' + Store.count('cp:chord').att + ' acordes limpios' : ''));
     root.appendChild(item('mapa', 'mapa', 'Mapa del mástil', 'Cejilla, formas y notas: el corazón de CAGED.', ok('quiz:cejilla')));
     root.appendChild(item('escala', 'escala', 'Recorrido de escala', 'Sube por la caja de una pentatónica o escala.', Store.bestOf('scale:npm') ? 'Mejor: ' + Store.bestOf('scale:npm') + ' notas por minuto' : ''));
     root.appendChild(item('oido', 'oido', 'Oído', 'Reconoce acordes y grados de la escala al escucharlos.', ok('ear:calidad')));
@@ -2527,7 +3141,7 @@ const Retos = {
 /* ===== tocar.js ===== */
 /* tocar.js — progresiones con acompañamiento y ritmos de rasgueo */
 
-const TOCAR = { key: 7, mode: 'maj', preset: 'corrido', rhythm: 'polka', bpm: 80, zone: 'open', click: true, bass: true, chords: true, auto: false };
+const TOCAR = { key: 7, mode: 'maj', preset: 'corrido', rhythm: 'polka', bpm: 80, zone: 'open', click: true, bass: true, chords: true, auto: false, from: 1, to: 0, leadIn: false, listen: false };
 
 // Cada acorde: [semitonos sobre la tónica, calidad]
 const PRESETS = [
@@ -2570,17 +3184,27 @@ function pickVoicingNear(root, q, zone, prevCenter) {
 }
 
 const Tocar = {
-  id: 'tocar', root: null, clock: null, running: false, plan: [], vt: [], el: {}, laps: 0, flip: false,
+  id: 'tocar', root: null, clock: null, running: false, plan: [], vt: [], ft: [], wins: [], el: {}, laps: 0, flip: false,
+  pos: { kind: 'count', bar: 0, step: 0 }, ref: false, good: 0, lapStats: {}, paso: null, unsub: null,
   mount: function (root, params) {
     this.root = root;
     if (params && params.preset) { const p = PRESETS.filter(function (x) { return x.id === params.preset; })[0]; if (p) this.applyPreset(p); }
     if (params && params.key != null) TOCAR.key = params.key;
     this.buildPlan();
-    this.render();
+    if (params && params.listen != null) TOCAR.listen = !!params.listen;
+    if (params && params.paso) this.startPaso(); else this.render();
   },
-  unmount: function () { this.stop(); },
+  unmount: function () { this.stop(); this.stopPaso(); },
   preset: function () { return PRESETS.filter(function (p) { return p.id === TOCAR.preset; })[0] || PRESETS[0]; },
-  applyPreset: function (p) { TOCAR.preset = p.id; TOCAR.mode = p.mode; TOCAR.rhythm = p.rhythm; },
+  applyPreset: function (p) { TOCAR.preset = p.id; TOCAR.mode = p.mode; TOCAR.rhythm = p.rhythm; TOCAR.from = 1; TOCAR.to = 0; },
+  // Compases que se repiten (bucle A–B). 0 en «hasta» significa hasta el final.
+  loopRange: function () {
+    const n = Math.max(1, this.plan.length);
+    const a = clamp(TOCAR.from - 1, 0, n - 1);
+    const b = clamp((TOCAR.to || n) - 1, a, n - 1);
+    return { a: a, b: b, len: b - a + 1, full: a === 0 && b === n - 1 };
+  },
+  evaluating: function () { return TOCAR.listen && !this.ref; },
   buildPlan: function () {
     const p = this.preset(), plan = [];
     let prev = null;
@@ -2612,10 +3236,12 @@ const Tocar = {
     el.board = h('div', { style: { marginTop: '8px' } });
     player.appendChild(el.board);
     el.seq = h('div', { class: 'seq', style: { marginTop: '8px' } });
-    this.plan.forEach(function (c, i) {
-      el.seq.appendChild(h('span', { class: 'pill shape', style: { '--sc': SHAPE_VAR[c.v.shape] } }, h('b', null, c.v.shape), c.name));
+    this.plan.forEach(function (c) {
+      el.seq.appendChild(h('span', { class: 'pill shape', style: { '--sc': SHAPE_VAR[c.v.shape] } }, h('b', null, c.v.shape), c.name, h('i', { class: 'mk', 'aria-hidden': 'true' })));
     });
     player.appendChild(el.seq);
+    el.lap = h('p', { class: 'small', style: { marginTop: '6px', minHeight: '20px', fontWeight: '600' } });
+    player.appendChild(el.lap);
     el.strum = h('div', { class: 'strum', 'aria-hidden': 'true' });
     rh.steps.forEach(function (t, i) {
       el.strum.appendChild(h('i', { class: i % 2 === 0 ? 'beat' : '' }, t[0] === 'p' ? '•' : GLYPH[t]));
@@ -2624,13 +3250,20 @@ const Tocar = {
     el.beats = h('div', { class: 'beats', style: { marginTop: '10px' } });
     for (let b = 0; b < rh.beats; b++) el.beats.appendChild(h('i', { class: b === 0 ? 'acc' : '' }));
     player.appendChild(el.beats);
-    el.go = h('button', { type: 'button', class: 'btn primary big block', style: { marginTop: '12px' } });
+    el.hear = h('p', { class: 'small muted', style: { marginTop: '8px', minHeight: '20px' } });
+    player.appendChild(el.hear);
+    el.go = h('button', { type: 'button', class: 'btn primary big block', style: { marginTop: '8px' } });
     el.go.addEventListener('click', function () { if (self.running) self.stop(); else { Sound.ensure(); self.start(); } });
     player.appendChild(el.go);
+    el.refBtn = h('button', { type: 'button', class: 'btn block', style: { marginTop: '8px' } }, '🔈 Escuchar cómo suena (una vuelta)');
+    el.refBtn.addEventListener('click', function () { if (self.running && self.ref) self.stop(); else { Sound.ensure(); self.stop(); self.start({ ref: true }); } });
+    player.appendChild(el.refBtn);
+    player.appendChild(h('button', { type: 'button', class: 'btn block', style: { marginTop: '8px' }, onclick: function () { Sound.ensure(); self.startPaso(); } }, 'Paso a paso: te espero en cada acorde'));
     player.appendChild(h('p', { class: 'small muted', style: { marginTop: '8px' } }, 'Marca con la mano derecha lo que ves: ↓ abajo, ↑ arriba, ● nota grave. Cada compás es un acorde.'));
     root.appendChild(player);
     this.updateGo();
-    if (!this.running) this.showBar(0, true);
+    this.markRange();
+    if (!this.running) this.showBar(this.loopRange().a, true);
 
     // ---- configuración ----
     const cfg = h('div', { class: 'card' });
@@ -2668,6 +3301,8 @@ const Tocar = {
       h('div', { class: 'grow' }, bpm),
       h('button', { type: 'button', class: 'btn sm', 'aria-label': 'Más rápido', onclick: function () { setBpm(TOCAR.bpm + 4); } }, '+')));
     self.setBpm = setBpm;
+    const best = Store.bestOf('tocar:clean:' + TOCAR.preset);
+    if (best) cfg.appendChild(h('p', { class: 'small muted', style: { marginTop: '4px' } }, 'Tu mejor tempo limpio en esta progresión: ' + best + ' bpm.'));
     cfg.appendChild(spacer());
     cfg.appendChild(labelEl('Zona del mástil'));
     cfg.appendChild(segControl(Object.keys(ZONES).map(function (k) { return { v: k, t: ZONES[k].name }; }), TOCAR.zone, function (v) { TOCAR.zone = v; self.buildPlan(); self.render(); }, 'Zona'));
@@ -2678,23 +3313,81 @@ const Tocar = {
     [['click', 'Click'], ['bass', 'Bajo'], ['chords', 'Acordes']].forEach(function (p) {
       chips.appendChild(toggleChip(p[1], TOCAR[p[0]], function (b) { TOCAR[p[0]] = !TOCAR[p[0]]; b.setAttribute('aria-pressed', String(TOCAR[p[0]])); }));
     });
-    chips.appendChild(toggleChip('Subir 4 bpm cada 4 vueltas', TOCAR.auto, function (b) { TOCAR.auto = !TOCAR.auto; b.setAttribute('aria-pressed', String(TOCAR.auto)); }));
     cfg.appendChild(chips);
     cfg.appendChild(h('p', { class: 'small muted', style: { marginTop: '6px' } }, 'Apaga «Acordes» para tocar tú los acordes y dejar solo bajo y click. Empieza en un tempo donde no falles ningún cambio.'));
     root.appendChild(cfg);
+
+    // ---- bucle y velocidad ----
+    const loop = h('div', { class: 'card' });
+    loop.appendChild(h('h3', { class: 'title' }, 'Bucle y velocidad'));
+    loop.appendChild(h('p', { class: 'small muted', style: { margin: '4px 0 10px' } }, 'Repite solo el tramo que te cuesta (por ejemplo, el cambio del compás 2 al 3) y sube el tempo poco a poco.'));
+    el.fromVal = h('b', { class: 'num', style: { minWidth: '28px', textAlign: 'center' } });
+    el.toVal = h('b', { class: 'num', style: { minWidth: '28px', textAlign: 'center' } });
+    const stepper = function (label, valEl, onDelta) {
+      return h('div', { class: 'row', style: { marginBottom: '8px' } }, h('span', { class: 'grow' }, label),
+        h('button', { type: 'button', class: 'btn sm', 'aria-label': label + ': menos', onclick: function () { onDelta(-1); } }, '−'), valEl,
+        h('button', { type: 'button', class: 'btn sm', 'aria-label': label + ': más', onclick: function () { onDelta(1); } }, '+'));
+    };
+    loop.appendChild(stepper('Desde el compás', el.fromVal, function (d) {
+      const n = self.plan.length, to = TOCAR.to || n;
+      TOCAR.from = clamp(TOCAR.from + d, 1, to); self.markRange();
+    }));
+    loop.appendChild(stepper('Hasta el compás', el.toVal, function (d) {
+      const n = self.plan.length;
+      TOCAR.to = clamp((TOCAR.to || n) + d, TOCAR.from, n); if (TOCAR.to >= n) TOCAR.to = 0; self.markRange();
+    }));
+    const lchips = h('div', { class: 'chips' });
+    lchips.appendChild(toggleChip('Un compás de cuenta antes de cada vuelta', TOCAR.leadIn, function (b) { TOCAR.leadIn = !TOCAR.leadIn; b.setAttribute('aria-pressed', String(TOCAR.leadIn)); }));
+    lchips.appendChild(toggleChip('Velocidad automática (pasos de 5 %)', TOCAR.auto, function (b) { TOCAR.auto = !TOCAR.auto; b.setAttribute('aria-pressed', String(TOCAR.auto)); }));
+    loop.appendChild(lchips);
+    loop.appendChild(h('p', { class: 'small muted', style: { marginTop: '6px' } }, 'Sin micrófono, sube 5 % cada 4 vueltas. Con «Escucharme», sube tras 2 vueltas limpias seguidas y baja si fallas casi todo. Rango: 50–160 bpm.'));
+    root.appendChild(loop);
+
+    // ---- escucharme ----
+    const lis = h('div', { class: 'card' });
+    lis.appendChild(h('h3', { class: 'title' }, 'Escucharme'));
+    lis.appendChild(h('p', { class: 'small muted', style: { margin: '4px 0 10px' } }, 'Yo solo marco el pulso (un clic sin tono) y tú tocas los acordes. En cada compás marco ✓ si oigo el acorde correcto y ✗ si no. Es la forma de saber si de verdad vas a tempo, sin depender de tu impresión.'));
+    const lc = h('div', { class: 'chips' });
+    lc.appendChild(toggleChip('Escucharme mientras toco', TOCAR.listen, function (b) {
+      TOCAR.listen = !TOCAR.listen; b.setAttribute('aria-pressed', String(TOCAR.listen));
+      if (TOCAR.listen && Mic.state !== 'on' && Mic.available()) Mic.start();
+      if (self.running) self.restartRun(); else self.updateGo();
+    }));
+    lis.appendChild(lc);
+    lis.appendChild(h('p', { class: 'small muted', style: { marginTop: '6px' } }, 'El micrófono tarda unos instantes en «ver» un acorde nuevo, así que dale tiempo: una vuelta lenta (60–90 bpm) es lo mejor para empezar. Con auriculares, el pulso no se cuela en el micrófono.'));
+    root.appendChild(lis);
+    root.appendChild(micNotice('Para que te escuche, activa el micrófono.'));
+    root.appendChild(h('div', { style: { height: '12px' } }));
     root.appendChild(Tips.hint('tocar'));
+  },
+  markRange: function () {
+    const el = this.el, rg = this.loopRange();
+    if (el.fromVal) el.fromVal.textContent = String(rg.a + 1);
+    if (el.toVal) el.toVal.textContent = String(rg.b + 1);
+    if (el.seq) Array.prototype.forEach.call(el.seq.children, function (ch, i) { ch.style.opacity = (i >= rg.a && i <= rg.b) ? '1' : '0.4'; });
+    if (!this.running && el.name && el.name.isConnected) this.showBar(rg.a, true);
   },
   restart: function () {
     this.stop();
     this.buildPlan();
     this.render();
   },
+  restartRun: function () { this.stop(); Sound.ensure(); this.start(); },
   updateGo: function () {
-    if (this.el.go) this.el.go.textContent = this.running ? '■ Parar' : '▶ Tocar';
+    if (this.el.go) this.el.go.textContent = (this.running && !this.ref) ? '■ Parar' : (TOCAR.listen ? '▶ Tocar y escucharme' : '▶ Tocar');
+    if (this.el.refBtn) this.el.refBtn.textContent = (this.running && this.ref) ? '■ Parar' : '🔈 Escuchar cómo suena (una vuelta)';
   },
+  setMark: function (bar, txt) {
+    const seq = this.el.seq; if (!seq || !seq.isConnected) return;
+    const pill = seq.children[bar]; if (!pill) return;
+    const m = pill.querySelector('.mk'); if (m) m.textContent = txt ? ' ' + txt : '';
+    pill.setAttribute('title', txt === '✓' ? 'Compás limpio' : (txt === '✗' ? 'No oí el acorde en este compás' : ''));
+  },
+  clearMarks: function () { for (let i = 0; i < this.plan.length; i++) this.setMark(i, ''); if (this.el.lap) this.el.lap.textContent = ''; if (this.el.hear) this.el.hear.textContent = ''; },
   showBar: function (idx, quiet) {
     const el = this.el; if (!el.name || !el.name.isConnected) return;
-    const c = this.plan[idx], n = this.plan[(idx + 1) % this.plan.length];
+    const rg = this.loopRange();
+    const c = this.plan[idx], n = this.plan[idx >= rg.b ? rg.a : idx + 1];
     el.name.textContent = c.name;
     clear(el.shape); el.shape.appendChild(shapePill(c.v.shape));
     el.next.textContent = quiet ? 'Pulsa ▶ y escucha un compás de cuenta.' : 'Luego: ' + n.name + ' · compás ' + (idx + 1) + ' de ' + this.plan.length;
@@ -2711,49 +3404,199 @@ const Tocar = {
     this.vt.push(atAudioTime(when, fn));
     if (this.vt.length > 80) this.vt.splice(0, 40);
   },
-  start: function () {
+  start: function (opts) {
     const self = this;
-    this.laps = 0; this.flip = false;
+    this.ref = !!(opts && opts.ref);
+    this.laps = 0; this.flip = false; this.good = 0; this.lapStats = {}; this.wins = [];
+    this.pos = { kind: 'count', bar: this.loopRange().a, step: 0 };
+    this.clearMarks();
     this.clock = new Clock(function (i, when) { self.onTick(i, when); });
     if (!this.clock.start(60 / TOCAR.bpm / 2)) { toast('No pude iniciar el audio en este dispositivo.'); this.clock = null; return; }
     this.running = true;
+    if (this.evaluating()) {
+      Mic.need = { chord: true, pitch: false };
+      if (Mic.state !== 'on') { if (Mic.available()) Mic.start(); else toast('Este dispositivo no permite usar el micrófono.'); }
+      this.unsub = Mic.subscribe(function (f) { self.onFrame(f); });
+      if (this.el.hear) this.el.hear.textContent = 'Toca tú los acordes; yo escucho.';
+    }
     Practice.on('tocar', true);
     this.updateGo();
   },
   stop: function () {
     if (this.clock) { this.clock.stop(); this.clock = null; }
     this.vt.forEach(clearTimeout); this.vt = [];
-    this.running = false;
+    this.ft.forEach(clearTimeout); this.ft = []; this.wins = [];
+    if (this.unsub) { this.unsub(); this.unsub = null; }
+    this.running = false; this.ref = false;
     Practice.off('tocar');
     this.updateGo();
     if (this.el && this.el.strum) { this.setStep(-1); }
+    if (this.el && this.el.name && this.el.name.isConnected) this.showBar(this.loopRange().a, true);
+  },
+  // Cambia el tempo un 5 % (mínimo 2 bpm) hacia arriba o abajo.
+  autoStep: function (dir) {
+    const d = Math.max(2, Math.round(TOCAR.bpm * 0.05)), before = TOCAR.bpm;
+    if (this.setBpm) this.setBpm(TOCAR.bpm + dir * d);
+    if (TOCAR.bpm !== before) toast((dir > 0 ? 'Más rápido: ' : 'Más lento: ') + TOCAR.bpm + ' bpm', 1600);
   },
   onTick: function (i, when) {
-    const self = this;
-    const rh = RHYTHMS[TOCAR.rhythm], spb = rh.steps.length;
-    const isBeat = i % 2 === 0;
-    if (i < spb) {
-      if (isBeat && TOCAR.click) Sound.click(when, i === 0);
-      this.vis(when, function () { self.setStep(i); if (self.el.next && self.el.next.isConnected) self.el.next.textContent = 'Cuenta… ' + (Math.floor(i / 2) + 1); });
+    const self = this, S = this.pos, rh = RHYTHMS[TOCAR.rhythm], spb = rh.steps.length;
+    if (S.kind === 'end') return;
+    const step = S.step, isBeat = step % 2 === 0, evalOn = this.evaluating();
+    const clickOn = this.ref ? TOCAR.click : (TOCAR.click || evalOn);
+    const click = function (accent) { if (evalOn) Sound.tick(when, accent); else Sound.click(when, accent); };
+    if (S.kind === 'count') {
+      if (isBeat && clickOn) click(step === 0);
+      this.vis(when, function () { self.setStep(step); if (self.el.next && self.el.next.isConnected) self.el.next.textContent = 'Cuenta… ' + (Math.floor(step / 2) + 1); });
+      S.step++;
+      if (S.step >= spb) { S.step = 0; S.kind = 'play'; S.bar = this.loopRange().a; }
       return;
     }
-    const j = i - spb, bar = Math.floor(j / spb), step = j % spb;
-    const idx = bar % this.plan.length, c = this.plan[idx];
-    if (step === 0) this.vis(when, function () { self.showBar(idx); });
-    if (isBeat && TOCAR.click) Sound.click(when, step === 0);
+    const rg = this.loopRange();
+    if (S.bar < rg.a || S.bar > rg.b) S.bar = rg.a;
+    const idx = S.bar, c = this.plan[idx];
+    const useChords = this.ref || (!evalOn && TOCAR.chords), useBass = this.ref || (!evalOn && TOCAR.bass);
+    if (step === 0) this.vis(when, function () { self.showBar(idx); if (evalOn) self.openWindow(idx, self.loopRange().len); });
+    if (isBeat && clickOn) click(step === 0);
     this.vis(when, function () { self.setStep(step); });
     const tok = rh.steps[step];
-    if (tok === 'D' && TOCAR.chords) Sound.strum(c.midis, when, { dur: 1.5, vel: 0.55 });
-    else if (tok === 'U' && TOCAR.chords) Sound.strum(c.midis.slice(-4), when, { up: true, gap: 0.016, dur: 1.1, vel: 0.38 });
-    else if (tok === 'B' && TOCAR.bass) { Sound.bass(this.flip ? c.fifth : c.rootMidi, when, 0.45); this.flip = !this.flip; }
+    if (tok === 'D' && useChords) Sound.strum(c.midis, when, { dur: 1.5, vel: 0.55 });
+    else if (tok === 'U' && useChords) Sound.strum(c.midis.slice(-4), when, { up: true, gap: 0.016, dur: 1.1, vel: 0.38 });
+    else if (tok === 'B' && useBass) { Sound.bass(this.flip ? c.fifth : c.rootMidi, when, 0.45); this.flip = !this.flip; }
     else if (tok === 'B') this.flip = !this.flip;
-    else if (tok[0] === 'p' && TOCAR.chords) Sound.pluck(c.midis[Math.min(+tok[1], c.midis.length - 1)], when, { dur: 1.6, vel: 0.5 });
-    if (step === spb - 1 && idx === this.plan.length - 1) {
-      this.laps++;
-      if (TOCAR.auto && this.laps % 4 === 0 && TOCAR.bpm < 140) {
-        this.vis(when, function () { if (self.setBpm) { self.setBpm(TOCAR.bpm + 4); toast('Tempo: ' + TOCAR.bpm + ' bpm', 1200); } });
-      }
+    else if (tok[0] === 'p' && useChords) Sound.pluck(c.midis[Math.min(+tok[1], c.midis.length - 1)], when, { dur: 1.6, vel: 0.5 });
+    S.step++;
+    if (S.step >= spb) {
+      S.step = 0;
+      if (S.bar >= rg.b) this.endLap(when);
+      else S.bar++;
     }
+  },
+  endLap: function (when) {
+    const self = this, S = this.pos, rg = this.loopRange();
+    this.laps++;
+    if (this.ref) { S.kind = 'end'; this.vis(when + this.clock.secPerTick, function () { self.stop(); }); return; }
+    if (TOCAR.auto && !this.evaluating() && this.laps % 4 === 0) this.vis(when, function () { self.autoStep(1); });
+    S.bar = rg.a;
+    if (TOCAR.leadIn) S.kind = 'count';
+  },
+  // ---- evaluación con micrófono ----
+  openWindow: function (idx, len) {
+    const self = this, c = this.plan[idx];
+    const barMs = RHYTHMS[TOCAR.rhythm].steps.length * (60 / TOCAR.bpm / 2) * 1000;
+    const t0 = performance.now();
+    // El micrófono analiza ~0,7 s de audio: la ventana empieza un poco después del tiempo 1 y termina un poco después del compás.
+    const w = { bar: idx, root: c.root, q: c.q, lap: this.laps, len: len, t0: t0 + 250, t1: t0 + barMs + 450, run: 0, ok: false, done: false };
+    this.wins = this.wins.filter(function (x) { return !x.done; });
+    this.wins.push(w);
+    this.ft.push(setTimeout(function () { self.finalize(w); }, barMs + 480));
+    if (this.ft.length > 40) this.ft.splice(0, 20);
+  },
+  onFrame: function (f) {
+    if (!this.running || !this.wins.length) return;
+    const now = performance.now();
+    if (this.el.hear && this.el.hear.isConnected) this.el.hear.textContent = f.loud ? (f.chord ? 'Oigo: ' + Core.chordName(f.chord.root, f.chord.quality, 'short') : 'Oigo algo poco claro') : 'Silencio';
+    this.wins.forEach(function (w) {
+      if (w.done || now < w.t0 || now > w.t1) return;
+      const ver = (f.loud && f.chroma) ? Core.verifyChord(f.chroma, w.root, w.q) : null;
+      if (ver && ver.ok) { w.run++; if (w.run >= 2) w.ok = true; } else w.run = 0;
+    });
+  },
+  finalize: function (w) {
+    if (w.done || !this.running) return;
+    w.done = true;
+    const st = this.lapStats[w.lap] || (this.lapStats[w.lap] = { n: 0, ok: 0, u: 0 });
+    if (Mic.state !== 'on') { st.u++; this.setMark(w.bar, '·'); }
+    else { st.n++; if (w.ok) st.ok++; this.setMark(w.bar, w.ok ? '✓' : '✗'); Store.bump('tocar:listen', w.ok); }
+    if (st.n + st.u >= w.len) this.lapDone(w.lap, st);
+  },
+  lapDone: function (lap, st) {
+    const el = this.el;
+    if (!st.n) { if (el.lap) el.lap.textContent = 'No puedo oírte: activa el micrófono.'; return; }
+    const r = st.ok / st.n;
+    if (el.lap && el.lap.isConnected) el.lap.textContent = 'Vuelta ' + (lap + 1) + ': ' + st.ok + ' de ' + st.n + (st.n === 1 ? ' compás limpio' : ' compases limpios');
+    if (r >= 0.75) { this.good++; if (this.loopRange().full && Store.setBest('tocar:clean:' + TOCAR.preset, TOCAR.bpm)) toast('¡Nuevo mejor tempo limpio: ' + TOCAR.bpm + ' bpm!', 2000); }
+    else this.good = 0;
+    if (TOCAR.auto) {
+      if (r >= 0.75 && this.good >= 2) { this.good = 0; this.autoStep(1); }
+      else if (r <= 0.4) { this.good = 0; this.autoStep(-1); }
+    }
+  },
+
+  // ---- paso a paso: la app espera a que toques cada acorde ----
+  startPaso: function () {
+    const self = this, rg = this.loopRange();
+    this.stop();
+    this.paso = { i: rg.a, round: 1, times: [], t0: 0, ignoreUntil: 0, okRun: 0, done: false, timer: null };
+    Mic.need = { chord: true, pitch: false };
+    this.unsub = Mic.subscribe(function (f) { self.onPasoFrame(f); });
+    Practice.on('tocar');
+    this.renderPaso();
+  },
+  renderPaso: function () {
+    const self = this, root = this.root, P = this.paso; if (!P) return;
+    const rg = this.loopRange(), c = this.plan[P.i];
+    clear(root);
+    root.appendChild(h('div', { class: 'row', style: { marginBottom: '10px' } },
+      h('button', { type: 'button', class: 'btn sm ghost', onclick: function () { self.stopPaso(); self.render(); } }, '← Tocar'),
+      h('h2', { class: 'title grow', style: { textAlign: 'right' } }, 'Paso a paso')));
+    const card = h('div', { class: 'card' });
+    card.appendChild(labelEl('Toca este acorde; te espero'));
+    card.appendChild(h('div', { class: 'row wrap', style: { justifyContent: 'space-between' } }, h('div', { class: 'bigchord' }, c.name), shapePill(c.v.shape)));
+    card.appendChild(h('p', { class: 'small muted', style: { marginTop: '6px' } }, 'Compás ' + (P.i + 1) + ' de ' + this.plan.length + ' · vuelta ' + P.round + '. ' + (c.v.moved ? 'Con ' + fretText(c.v.offset) + '. ' : 'Al aire. ') + voicingSummary(c.v)));
+    root.appendChild(card);
+    root.appendChild(chordBoard(c.v, 'dedos', 34));
+    P.hear = h('p', { class: 'small muted', style: { minHeight: '20px', margin: '8px 0' } }, Mic.state === 'on' ? 'Escuchando…' : '');
+    root.appendChild(P.hear);
+    P.fb = h('div', { class: 'feedback', hidden: true, style: { marginBottom: '10px' } });
+    root.appendChild(P.fb);
+    if (P.times.length) root.appendChild(h('p', { class: 'small muted', style: { marginBottom: '10px' } }, 'Esta vuelta: ' + P.times.map(function (t) { return t.name + ' ' + (t.s == null ? '—' : t.s.toFixed(1) + ' s'); }).join(' · ')));
+    root.appendChild(h('div', { class: 'row wrap' },
+      h('button', { type: 'button', class: 'btn', onclick: function () { P.ignoreUntil = performance.now() + 2800; Sound.playVoicing(c.v); } }, '▶ Escuchar'),
+      h('button', { type: 'button', class: 'btn primary grow', onclick: function () { self.pasoDone('manual'); } }, 'Ya lo toqué'),
+      h('button', { type: 'button', class: 'btn ghost', onclick: function () { self.pasoDone('skip'); } }, 'Saltar')));
+    root.appendChild(spacer());
+    root.appendChild(micNotice('Con el micrófono avanzo yo solo cuando oigo el acorde.'));
+    root.appendChild(h('p', { class: 'small muted', style: { marginTop: '10px' } }, 'Aquí no hay prisa: lo importante es colocar bien los dedos. Anoto cuánto tardas en cada acorde para saber cuáles repasar. Cuando todos salgan en 2–3 segundos, pasa a tocar con ritmo.'));
+    P.t0 = performance.now(); P.ignoreUntil = P.t0 + 700; P.okRun = 0; P.done = false;
+    root.scrollTop = 0;
+  },
+  onPasoFrame: function (f) {
+    const P = this.paso; if (!P || P.done) return;
+    if (performance.now() < P.ignoreUntil) return;
+    if (!f.loud) { P.okRun = 0; if (P.hear && P.hear.isConnected) P.hear.textContent = 'Escuchando…'; return; }
+    const c = this.plan[P.i];
+    if (P.hear && P.hear.isConnected) P.hear.textContent = f.chord ? 'Oigo: ' + Core.chordName(f.chord.root, f.chord.quality, 'short') : 'Oigo algo, pero no un acorde claro. Toca todas las cuerdas de golpe y deja sonar.';
+    const ver = f.chroma ? Core.verifyChord(f.chroma, c.root, c.q) : null;
+    if (ver && ver.ok) { P.okRun++; if (P.okRun >= 2) this.pasoDone('mic'); } else P.okRun = 0;
+  },
+  pasoDone: function (how) {
+    const self = this, P = this.paso; if (!P || P.done) return;
+    P.done = true;
+    const c = this.plan[P.i], id = c.v.shape + ':' + c.q + ':' + c.root;
+    const secs = (performance.now() - P.t0) / 1000;
+    const ok = how !== 'skip';
+    Store.bump('a:' + id, ok);
+    if (how === 'mic') Store.addSpeed('a:' + id, secs * 1000);
+    P.times.push({ name: c.name, s: how === 'mic' ? secs : null });
+    if (ok) { Sound.beep(988, null, 0.18); P.fb.hidden = false; P.fb.className = 'feedback ok'; P.fb.textContent = how === 'mic' ? '¡Correcto! ' + secs.toFixed(1) + ' s' : '¡Anotado!'; }
+    const rg = this.loopRange();
+    P.timer = setTimeout(function () {
+      if (!self.paso) return;
+      if (P.i >= rg.b) {
+        const t = P.times.filter(function (x) { return x.s != null; });
+        if (t.length) toast('Vuelta ' + P.round + ' lista · media ' + (t.reduce(function (a, x) { return a + x.s; }, 0) / t.length).toFixed(1) + ' s por acorde', 2600);
+        P.round++; P.i = rg.a; P.times = [];
+      } else P.i++;
+      self.renderPaso();
+    }, ok ? 1000 : 300);
+  },
+  stopPaso: function () {
+    if (!this.paso) return;
+    clearTimeout(this.paso.timer);
+    this.paso = null;
+    if (this.unsub) { this.unsub(); this.unsub = null; }
+    Practice.off('tocar');
   }
 };
 
@@ -3042,26 +3885,62 @@ const Herramientas = {
 };
 
 /* ===== practica.js ===== */
-/* practica.js — pestaña «Práctica»: meta del día, sesión guiada, ruta, guía de técnicas y datos */
+/* practica.js — pestaña «Inicio»: meta del día, siguiente paso, mapa de dominio, sesión guiada, ruta, guía de técnicas y datos */
 
 // ---------- Ruta sugerida (sin bloqueos: puedes saltar a cualquier paso) ----------
 const ROUTE = [
   { t: 'Conoce las 5 formas', d: 'En el Mástil, pulsa «Escuchar las 5 formas» y recorre el cuello de abajo hacia arriba.', done: function () { return Store.count('view:formas').att >= 1; }, go: function () { Nav.go('mastil'); } },
   { t: 'Acordes abiertos', d: 'Consigue 20 aciertos con acordes mayores y menores al aire.', done: function () { return Store.count('drill:open').ok >= 20; }, go: function () { Nav.go('retos', { drill: 'acorde', cfg: { qualities: ['maj', 'min'], pos: 'open', shapes: ['C', 'A', 'G', 'E', 'D'] } }); } },
-  { t: 'Cambios entre dos acordes', d: 'Llega a 12 cambios limpios por minuto.', done: function () { return Store.bestOf('chg:cpm') >= 12; }, go: function () { Nav.go('retos', { drill: 'cambios' }); } },
+  { t: 'Cambios entre dos acordes', d: 'Llega a 12 cambios limpios por minuto (marca los que suenen sucios).', done: function () { return Store.bestOf('chg:cpm') >= 12; }, go: function () { Nav.go('retos', { drill: 'cambios' }); } },
+  { t: 'Cuerda por cuerda', d: 'Deja limpios 3 acordes: que cada cuerda suene con su nota.', done: function () { return Store.count('cp:chord').ok >= 3; }, go: function () { Nav.go('retos', { drill: 'cuerdas' }); } },
   { t: 'Séptimas dominantes', d: '12 aciertos con acordes de séptima al aire (Sol7, Re7, Do7…).', done: function () { return Store.count('drill:dom7').ok >= 12; }, go: function () { Nav.go('retos', { drill: 'acorde', cfg: { qualities: ['dom7'], pos: 'open', shapes: ['C', 'A', 'G', 'E', 'D'] } }); } },
   { t: '¿Dónde va la cejilla?', d: '15 aciertos en el cuestionario de cejilla.', done: function () { return Store.count('quiz:cejilla').ok >= 15; }, go: function () { Nav.go('retos', { drill: 'mapa', cfg: { mode: 'cejilla' } }); } },
   { t: 'Formas con cejilla', d: '20 aciertos tocando formas desplazadas por el mástil.', done: function () { return Store.count('drill:moved').ok >= 20; }, go: function () { Nav.go('retos', { drill: 'acorde', cfg: { qualities: ['maj', 'min'], pos: 'all', shapes: ['E', 'A', 'D'] } }); } },
   { t: 'Reconoce la forma', d: '12 aciertos identificando de qué forma CAGED es un acorde.', done: function () { return Store.count('quiz:nombre').ok >= 12; }, go: function () { Nav.go('retos', { drill: 'mapa', cfg: { mode: 'nombre' } }); } },
   { t: 'Toca con acompañamiento', d: 'Acumula 10 minutos tocando sobre una progresión.', done: function () { return Store.timeOf('tocar') >= 600; }, go: function () { Nav.go('tocar'); } },
+  { t: 'Tócate a tempo', d: 'Activa «Escucharme» en Tocar y consigue 20 compases limpios.', done: function () { return Store.count('tocar:listen').ok >= 20; }, go: function () { Nav.go('tocar', { listen: true }); } },
   { t: 'Pentatónica por cajas', d: 'Completa 3 recorridos de escala.', done: function () { return Store.count('scale:runs').ok >= 3; }, go: function () { Nav.go('retos', { drill: 'escala' }); } },
   { t: 'Notas en el mástil', d: '20 aciertos buscando notas.', done: function () { return Store.count('quiz:nota').ok >= 20; }, go: function () { Nav.go('retos', { drill: 'mapa', cfg: { mode: 'nota' } }); } },
   { t: 'Oído: calidades', d: '15 aciertos distinguiendo acordes por el sonido.', done: function () { return Store.count('ear:calidad').ok >= 15; }, go: function () { Nav.go('retos', { drill: 'oido' }); } },
-  { t: 'Mayor 7 y menor 7', d: '15 aciertos con acordes mayor 7 y menor 7.', done: function () { return Store.count('drill:ext').ok >= 15; }, go: function () { Nav.go('retos', { drill: 'acorde', cfg: { qualities: ['maj7', 'min7'], pos: 'all', shapes: ['C', 'A', 'G', 'E', 'D'] } }); } }
+  { t: 'Mayor 7 y menor 7', d: '15 aciertos con acordes mayor 7 y menor 7.', done: function () { return Store.count('drill:ext').ok >= 15; }, go: function () { Nav.go('retos', { drill: 'acorde', cfg: { qualities: ['maj7', 'min7'], pos: 'all', shapes: ['C', 'A', 'G', 'E', 'D'] } }); } },
+  { t: 'Une las formas', d: 'En Mástil › Enlaces, recorre cómo cada forma se conecta con la siguiente.', done: function () { return Store.count('view:enlaces').att >= 3; }, go: function () { MS.mode = 'enlaces'; Nav.go('mastil'); } },
+  { t: 'Tríadas de tres cuerdas', d: 'En Mástil › Tríadas, mira 3 tríadas con su inversión y escúchalas.', done: function () { return Store.count('view:triadas').att >= 3; }, go: function () { MS.mode = 'triadas'; Nav.go('mastil'); } }
 ];
 function nextRouteStep() {
   for (let i = 0; i < ROUTE.length; i++) if (!ROUTE[i].done()) return ROUTE[i];
   return null;
+}
+
+
+// ---------- Mapa de dominio ----------
+// Dominio de una casilla (forma × tonalidad): precisión, confianza (intentos) y rapidez de respuesta.
+function cellMastery(shape, q, key) {
+  const id = shape + ':' + q + ':' + key, c = Store.count('a:' + id);
+  if (!c.att) return { m: null, att: 0, ok: 0, id: id, ms: 0 };
+  const acc = c.ok / c.att, conf = Math.min(1, c.att / 4), sp = Store.speedOf('a:' + id);
+  const sf = sp ? clamp(1 - (sp.ms - 2500) / 8000, 0.45, 1) : 0.85;
+  return { m: acc * (0.55 + 0.45 * conf) * sf, att: c.att, ok: c.ok, id: id, ms: sp ? sp.ms : 0 };
+}
+// Casillas a repasar: primero las intentadas con dominio bajo, luego las que nunca has probado (empezando por las de acordes al aire).
+function weakIds(limit) {
+  const tried = [], fresh = [];
+  ['maj', 'min'].forEach(function (q) {
+    Core.shapesFor(q).forEach(function (sh) {
+      for (let k = 0; k < 12; k++) {
+        const c = cellMastery(sh, q, k);
+        if (c.m == null) fresh.push({ id: c.id, open: k === Core.SHAPE_ROOT_PC[sh], r: Math.random() });
+        else if (c.m < 0.7) tried.push({ id: c.id, m: c.m });
+      }
+    });
+  });
+  tried.sort(function (a, b) { return a.m - b.m; });
+  fresh.sort(function (a, b) { return (b.open - a.open) || (a.r - b.r); });
+  const ids = tried.slice(0, limit).map(function (x) { return x.id; });
+  for (let i = 0; ids.length < Math.min(limit, 8) && i < fresh.length; i++) ids.push(fresh[i].id);
+  return ids;
+}
+function weakReview() {
+  Nav.go('retos', { drill: 'acorde', cfg: { ids: weakIds(12), qualities: ['maj', 'min'], shapes: Core.SHAPE_ORDER.slice(), pos: 'all', mode: 'guia', title: 'Repaso de puntos débiles' } });
 }
 
 // ---------- Sesión guiada ----------
@@ -3199,11 +4078,32 @@ const Practica = {
     this.live.mid = mid.firstChild;
     this.live.ring = wrap;
     top.appendChild(wrap);
-    top.appendChild(h('p', { class: 'small muted', style: { textAlign: 'center', marginTop: '8px' } }, 'Practicar hoy · el tiempo cuenta cuando haces retos, tocas con el acompañamiento, usas el metrónomo o el cronómetro.'));
+    top.appendChild(h('p', { class: 'small muted', style: { textAlign: 'center', marginTop: '8px' } }, 'Minutos de práctica de hoy. Cuentan los retos, tocar con el acompañamiento, el metrónomo y el cronómetro.'));
     top.appendChild(spacer(10));
     top.appendChild(h('div', { class: 'grid3' }, statBox(Store.streak(), Store.streak() === 1 ? 'día de racha' : 'días de racha'), statBox(Math.round(Store.totalSeconds() / 60), 'min en total'), statBox(Store.data.route.sessions || 0, 'sesiones guiadas')));
     root.appendChild(top);
     this.drawRing();
+
+    // siguiente paso + repaso
+    const nxt = nextRouteStep();
+    const go = h('div', { class: 'card' });
+    go.appendChild(labelEl(nxt ? 'Continúa por aquí' : 'Ruta completada'));
+    go.appendChild(h('h2', { class: 'title' }, nxt ? nxt.t : 'Sigue con lo que más te cueste'));
+    go.appendChild(h('p', { class: 'small muted', style: { margin: '4px 0 10px' } }, nxt ? nxt.d : 'Ya recorriste toda la ruta. Repasa los puntos débiles del mapa de abajo.'));
+    const gr = h('div', { class: 'row wrap' });
+    if (nxt) gr.appendChild(h('button', { type: 'button', class: 'btn primary grow', onclick: function () { Sound.ensure(); nxt.go(); } }, '▶ Continuar'));
+    gr.appendChild(h('button', { type: 'button', class: 'btn grow', onclick: function () { Sound.ensure(); weakReview(); } }, 'Repasar puntos débiles'));
+    go.appendChild(gr);
+    root.appendChild(go);
+
+    // accesos rápidos
+    const quick = h('div', { class: 'quick' });
+    [['afinador', 'afinador', 'Afinador'], ['metronomo', 'metronomo', 'Metrónomo'], ['crono', 'reloj', 'Cronómetro'], ['acorde', 'microfono', '¿Qué acorde?']].forEach(function (q) {
+      quick.appendChild(h('button', { type: 'button', onclick: function () { Sound.ensure(); Nav.go('herramientas', { tool: q[0] }); } }, icon(q[1]), q[2]));
+    });
+    root.appendChild(quick);
+
+    root.appendChild(this.heatCard());
 
     // sesión guiada
     const ses = h('div', { class: 'card' });
@@ -3219,23 +4119,66 @@ const Practica = {
       ses.appendChild(h('button', { type: 'button', class: 'btn primary big block', onclick: function () { Sound.ensure(); Sesion.start(); self.render(); } }, '▶ Empezar sesión'));
     }
 
-    // ruta
-    const route = h('div', { class: 'card' });
-    const nxt = nextRouteStep();
+    // ruta (plegable)
     const nDone = ROUTE.filter(function (r) { return r.done(); }).length;
-    route.appendChild(h('div', { class: 'row', style: { justifyContent: 'space-between' } }, labelEl('Ruta sugerida'), h('span', { class: 'small muted' }, nDone + ' de ' + ROUTE.length)));
-    route.appendChild(progressBar(nDone / ROUTE.length, nDone === ROUTE.length));
-    route.appendChild(h('p', { class: 'small muted', style: { margin: '8px 0' } }, 'Es una guía, no una cadena: puedes saltar a cualquier paso.'));
+    const route = h('details', { class: 'tip' });
+    if (this.routeOpen) route.setAttribute('open', '');
+    route.addEventListener('toggle', function () { self.routeOpen = route.open; });
+    route.appendChild(h('summary', null, h('h3', null, 'Ruta sugerida'), h('span', { class: 'small muted' }, nDone + ' de ' + ROUTE.length)));
+    const body = h('div', { class: 'body' });
+    body.appendChild(progressBar(nDone / ROUTE.length, nDone === ROUTE.length));
+    body.appendChild(h('p', { class: 'small muted', style: { margin: '8px 0' } }, 'Es una guía, no una cadena: puedes saltar a cualquier paso.'));
     ROUTE.forEach(function (r) {
       const done = r.done();
       const isNext = r === nxt;
       const tick = h('span', { class: 'tick' }, done ? icon('check') : null);
-      route.appendChild(h('div', { class: 'route-item' + (done ? ' done' : '') },
+      body.appendChild(h('div', { class: 'route-item' + (done ? ' done' : '') },
         tick,
         h('div', { class: 'grow' }, h('b', null, r.t + (isNext ? ' · siguiente' : '')), h('div', { class: 'small muted' }, r.d)),
         h('button', { type: 'button', class: 'btn sm' + (isNext ? ' primary' : ''), onclick: function () { Sound.ensure(); r.go(); } }, done ? 'Repetir' : 'Ir')));
     });
+    route.appendChild(body);
     root.appendChild(route);
+  },
+  heatCard: function () {
+    const self = this, q = this.hm || 'maj', shapes = Core.shapesFor(q);
+    const card = h('div', { class: 'card' });
+    card.appendChild(h('div', { class: 'row' }, labelEl('Mapa de dominio'), h('span', { class: 'grow' }),
+      h('div', { style: { width: '170px' } }, segControl([{ v: 'maj', t: 'Mayor' }, { v: 'min', t: 'Menor' }], q, function (v) { self.hm = v; self.hsel = null; self.render(); }, 'Tipo de acorde'))));
+    card.appendChild(h('p', { class: 'small muted', style: { marginTop: '4px' } }, 'Cada casilla es una forma en una tonalidad. Más llena = más dominio (precisión y rapidez en «Toca el acorde»). El signo ! pide repaso; el borde punteado, que aún no la practicas. Toca una casilla.'));
+    const grid = h('div', { class: 'heat' });
+    grid.appendChild(h('span'));
+    for (let k = 0; k < 12; k++) grid.appendChild(h('span', { class: 'hk' }, Core.keyName(k, q).replace(/ m$/, '')));
+    shapes.forEach(function (sh) {
+      grid.appendChild(h('b', { class: 'hs', style: { color: SHAPE_VAR[sh] } }, sh));
+      for (let k = 0; k < 12; k++) {
+        const c = cellMastery(sh, q, k), sel = self.hsel && self.hsel.id === c.id;
+        const sym = c.m == null ? '' : (c.m < 0.55 ? '!' : (c.m >= 0.85 ? '✓' : ''));
+        const label = 'Forma de ' + sh + ' en ' + Core.chordName(k, q) + ': ' + (c.m == null ? 'sin practicar' : 'dominio ' + Math.round(c.m * 100) + ' %');
+        const b = h('button', { type: 'button', class: 'hc' + (c.m == null ? ' none' : ''), 'aria-label': label, 'aria-pressed': String(!!sel) },
+          h('i', { style: { opacity: c.m == null ? '0' : String(0.12 + 0.88 * c.m) } }), h('span', { class: c.m != null && c.m > 0.55 ? 'on' : '' }, sym));
+        b.addEventListener('click', function () { self.hsel = sel ? null : { id: c.id, sh: sh, q: q, k: k }; self.render(); });
+        grid.appendChild(b);
+      }
+    });
+    card.appendChild(grid);
+    if (this.hsel && this.hsel.q === q) {
+      const H = this.hsel, c = cellMastery(H.sh, H.q, H.k);
+      const box = h('div', { class: 'notice', style: { marginTop: '10px', flexDirection: 'column', alignItems: 'stretch' } });
+      box.appendChild(h('b', null, 'Forma de ' + H.sh + ' · ' + Core.chordName(H.k, H.q)));
+      box.appendChild(h('span', { class: 'small' }, c.att ? c.ok + ' de ' + c.att + ' aciertos' + (c.ms ? ' · tiempo medio ' + (c.ms / 1000).toFixed(1) + ' s' : '') : 'Aún sin practicar.'));
+      const row = h('div', { class: 'row wrap', style: { marginTop: '6px' } });
+      row.appendChild(h('button', { type: 'button', class: 'btn sm primary', onclick: function () { Sound.ensure(); Nav.go('retos', { drill: 'acorde', cfg: { ids: [c.id], qualities: [H.q], shapes: [H.sh], pos: 'all', mode: 'guia', title: 'Una casilla' } }); } }, 'Practicar esta'));
+      row.appendChild(h('button', { type: 'button', class: 'btn sm', onclick: function () {
+        Sound.ensure();
+        const ids = shapes.map(function (s2) { return s2 + ':' + H.q + ':' + H.k; });
+        Nav.go('retos', { drill: 'acorde', cfg: { ids: ids, qualities: [H.q], shapes: shapes.slice(), pos: 'all', mode: 'guia', title: Core.chordName(H.k, H.q) + ' en todas las formas' } });
+      } }, 'Este acorde en todas las formas'));
+      row.appendChild(h('button', { type: 'button', class: 'btn sm ghost', onclick: function () { MS.mode = 'acordes'; MS.q = H.q; MS.key = H.k; MS.shape = H.sh; Nav.go('mastil'); } }, 'Verla en el mástil'));
+      box.appendChild(row);
+      card.appendChild(box);
+    }
+    return card;
   },
   renderSession: function (box) {
     const self = this, b = SES.plan[SES.i], last = SES.i === SES.plan.length - 1;
@@ -3306,7 +4249,9 @@ const Practica = {
     rec.appendChild(labelEl('Marcas y totales'));
     const line = function (a, b) { return h('div', { class: 'row', style: { justifyContent: 'space-between', padding: '6px 0', borderTop: '1px solid var(--line)' } }, h('span', null, a), h('b', { class: 'num' }, b)); };
     const ratio = function (n) { const c = Store.count(n); return c.att ? c.ok + ' / ' + c.att : '—'; };
-    rec.appendChild(line('Mejor ritmo de cambios', Store.bestOf('chg:cpm') ? Store.bestOf('chg:cpm') + ' por min' : '—'));
+    rec.appendChild(line('Mejor ritmo de cambios limpios', Store.bestOf('chg:cpm') ? Store.bestOf('chg:cpm') + ' por min' : '—'));
+    rec.appendChild(line('Compases limpios con «Escucharme»', ratio('tocar:listen')));
+    rec.appendChild(line('Acordes limpios cuerda por cuerda', ratio('cp:chord')));
     rec.appendChild(line('Mejor recorrido de escala', Store.bestOf('scale:npm') ? Store.bestOf('scale:npm') + ' notas/min' : '—'));
     rec.appendChild(line('Cejilla (aciertos / intentos)', ratio('quiz:cejilla')));
     rec.appendChild(line('Formas (aciertos / intentos)', ratio('quiz:nombre')));
@@ -3335,6 +4280,13 @@ const Practica = {
     vol.addEventListener('input', function () { S.volume = +vol.value; Sound.setVolume(S.volume); Store.save(); });
     set.appendChild(vol);
     set.appendChild(spacer(10));
+    set.appendChild(h('p', { class: 'small', style: { fontWeight: '600', marginBottom: '6px' } }, 'Pantalla siempre encendida'));
+    const awakeNote = h('p', { class: 'small muted', style: { marginTop: '6px' } }, Awake.status());
+    set.appendChild(segControl([{ v: 'on', t: 'Mientras practico' }, { v: 'off', t: 'No' }], S.awake === false ? 'off' : 'on', function (v) {
+      S.awake = v === 'on'; Store.save(); Awake.sync(); awakeNote.textContent = Awake.status();
+    }, 'Pantalla encendida'));
+    set.appendChild(awakeNote);
+    set.appendChild(spacer(10));
     set.appendChild(h('p', { class: 'small', style: { fontWeight: '600', marginBottom: '6px' } }, 'Tema'));
     set.appendChild(segControl([{ v: 'auto', t: 'Automático' }, { v: 'light', t: 'Claro' }, { v: 'dark', t: 'Oscuro' }], S.theme || 'auto', function (v) { S.theme = v; applyTheme(); Store.save(); }, 'Tema'));
     set.appendChild(spacer());
@@ -3359,11 +4311,11 @@ function applyTheme() {
 /* ===== main.js ===== */
 /* main.js — arranque, navegación y cabecera */
 const TABS = [
+  { id: 'practica', t: 'Inicio', ico: 'inicio', mod: Practica },
   { id: 'mastil', t: 'Mástil', ico: 'mastil', mod: Mastil },
   { id: 'retos', t: 'Retos', ico: 'retos', mod: Retos },
   { id: 'tocar', t: 'Tocar', ico: 'tocar', mod: Tocar },
-  { id: 'herramientas', t: 'Útiles', ico: 'herramientas', mod: Herramientas },
-  { id: 'practica', t: 'Práctica', ico: 'practica', mod: Practica }
+  { id: 'herramientas', t: 'Útiles', ico: 'herramientas', mod: Herramientas }
 ];
 let currentTab = null, screenEl = null, screensEl = null, tabButtons = {}, bannerEl = null;
 
@@ -3427,7 +4379,7 @@ function boot() {
   });
 
   const first = (location.hash || '').slice(1);
-  showTab(TABS.some(function (t) { return t.id === first; }) ? first : 'mastil', {});
+  showTab(TABS.some(function (t) { return t.id === first; }) ? first : 'practica', {});
 }
 
 boot();
